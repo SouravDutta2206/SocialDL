@@ -1,6 +1,7 @@
 package com.socialdl.src.core.ui.component
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -126,8 +127,8 @@ fun PillSearchBar(
                 // Clear button
                 AnimatedVisibility(
                     visible = query.isNotEmpty(),
-                    enter = fadeIn(),
-                    exit = fadeOut()
+                    enter = fadeIn(tween(120)),
+                    exit = fadeOut(tween(100))
                 ) {
                     IconButton(
                         onClick = { onQueryChange("") },

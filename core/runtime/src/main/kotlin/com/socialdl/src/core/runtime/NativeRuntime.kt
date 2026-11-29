@@ -5,6 +5,7 @@ import android.os.Process
 import android.system.Os
 import com.socialdl.src.core.common.util.Logger
 import java.io.File
+import java.util.concurrent.TimeUnit
 import java.util.zip.ZipFile
 
 /**
@@ -22,8 +23,10 @@ internal object NativeRuntime {
     private const val TAG = "NativeRuntime"
     private const val LAYOUT_VERSION = 9
     private const val MARKER = ".ready"
+    private const val VERSION_FILE = ".version"
     private const val STAGING = ".staging"
     private const val COPY_BUFFER_BYTES = 64 * 1024
+    private const val VERSION_PROBE_TIMEOUT_SECONDS = 5L
     private val STUB_SIZE_BYTES = 1L..256L
     private val ELF_MAGIC = "\u007fELF".toByteArray(Charsets.US_ASCII)
 
@@ -36,8 +39,8 @@ internal object NativeRuntime {
      * installed-but-unusable helper APK wipe the working bundled runtime and leave
      * the component unavailable.
      *
-     * [is64Bit] / [readyCheck] are injectable seams for JVM tests; production
-     * callers use the defaults.
+     * [is64Bit] / [readyCheck] / [versionProbe] are injectable seams for JVM tests;
+     * production callers use the defaults.
      */
     fun prepare(
         runtimeRoot: File,
@@ -45,6 +48,7 @@ internal object NativeRuntime {
         source: NativeComponentSource,
         is64Bit: Boolean = Process.is64Bit(),
         readyCheck: (ResolvedNativeComponent) -> Unit = { ensureReady(it) },
+        versionProbe: (ResolvedNativeComponent) -> String? = { probeVersion(it) },
     ): ResolvedNativeComponent? {
         val componentDir = File(runtimeRoot, spec.id)
         val runtimeDir = File(componentDir, source.key)
@@ -52,11 +56,56 @@ internal object NativeRuntime {
         return try {
             readyCheck(runtime)
             prune(runtimeRoot, componentDir, keep = source.key)
-            runtime
+            val resolvedVersion = resolveVersion(runtime, versionProbe)
+            if (resolvedVersion != source.version) {
+                runtime.copy(source = source.copy(version = resolvedVersion))
+            } else {
+                runtime
+            }
         } catch (e: Exception) {
             Logger.e(TAG, "${spec.displayName}: ${source.kind} runtime unusable", e)
             null
         }
+    }
+
+    /**
+     * Resolves the binary's version when [NativeComponentSource.version] is unknown
+     * (e.g. bundled jniLibs). Caches the result in [VERSION_FILE] inside [runtimeDir],
+     * which is automatically replaced whenever the binary or payload changes.
+     */
+    private fun resolveVersion(
+        runtime: ResolvedNativeComponent,
+        versionProbe: (ResolvedNativeComponent) -> String?,
+    ): String {
+        if (runtime.source.version != UNKNOWN_NATIVE_VERSION) return runtime.source.version
+        val versionFile = File(runtime.runtimeDir, VERSION_FILE)
+        val cached = runCatching { versionFile.readText().trim() }.getOrNull()
+        if (!cached.isNullOrBlank()) return cached
+
+        val detected = runCatching { versionProbe(runtime) }.getOrNull()?.takeIf { it.isNotBlank() }
+            ?: return UNKNOWN_NATIVE_VERSION
+        runCatching {
+            runtime.runtimeDir.mkdirs()
+            versionFile.writeText(detected)
+        }
+        return detected
+    }
+
+    private fun probeVersion(runtime: ResolvedNativeComponent): String? {
+        val process = ProcessBuilder(
+            listOf(runtime.executable.absolutePath) + runtime.spec.versionArgs
+        ).apply {
+            environment().putAll(runtime.environment)
+            redirectErrorStream(true)
+        }.start()
+        val finished = process.waitFor(VERSION_PROBE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        if (!finished) {
+            process.destroyForcibly()
+            return null
+        }
+        val output = process.inputStream.bufferedReader().use { it.readText() }
+        if (process.exitValue() != 0) return null
+        return runtime.spec.parseVersion(output)
     }
 
     private fun ensureReady(runtime: ResolvedNativeComponent) {
@@ -168,6 +217,7 @@ internal object NativeRuntime {
         "component=${runtime.spec.id}",
         "source=${runtime.source.key}",
         "abi=${Build.SUPPORTED_ABIS.firstOrNull()}",
+        "executable=${runtime.executable.length()}:${runtime.executable.lastModified()}",
         "payload=${payload.length()}:${payload.lastModified()}",
     ).joinToString("\n")
 

@@ -2,6 +2,9 @@ package com.socialdl.src.core.runtime
 
 import java.io.File
 
+/** Placeholder when a binary's version has not been probed yet. */
+const val UNKNOWN_NATIVE_VERSION = "unknown"
+
 /** A native tool SocialDL can run, from its bundled jniLibs or a helper APK. */
 data class NativeComponentSpec(
     val id: String,
@@ -12,7 +15,10 @@ data class NativeComponentSpec(
     val executableName: String,
     /** Support-library zip next to the executable, e.g. libffmpeg.zip.so. */
     val payloadName: String,
-    val baselineVersion: String,
+    /** Arguments passed to [executableName] to print its version banner. */
+    val versionArgs: List<String>,
+    /** Extracts a concise version string from the binary's version output. */
+    val parseVersion: (String) -> String?,
 )
 
 /**
@@ -20,13 +26,17 @@ data class NativeComponentSpec(
  * names; arbitrary installed packages are never scanned.
  */
 object NativeComponents {
+    private val FFMPEG_VERSION_REGEX = Regex("""ffmpeg\s+version\s+(\S+)""", RegexOption.IGNORE_CASE)
+    private val NODE_VERSION_REGEX = Regex("""^v?(\d+\.\d+\.\d+\S*)""", RegexOption.IGNORE_CASE)
+
     val FFMPEG = NativeComponentSpec(
         id = "ffmpeg",
         displayName = "FFmpeg",
         helperPackage = "com.socialdl.src.helper.ffmpeg",
         executableName = "libffmpeg.so",
         payloadName = "libffmpeg.zip.so",
-        baselineVersion = "7.1.1",
+        versionArgs = listOf("-version"),
+        parseVersion = ::parseFfmpegVersion,
     )
 
     val NODE = NativeComponentSpec(
@@ -35,10 +45,21 @@ object NativeComponents {
         helperPackage = "com.socialdl.src.helper.node",
         executableName = "libnode.so",
         payloadName = "libnode.zip.so",
-        baselineVersion = "25.3.0",
+        versionArgs = listOf("--version"),
+        parseVersion = ::parseNodeVersion,
     )
 
     val all: List<NativeComponentSpec> = listOf(FFMPEG, NODE)
+
+    internal fun parseFfmpegVersion(output: String): String? {
+        val firstLine = output.lineSequence().firstOrNull { it.isNotBlank() } ?: return null
+        return FFMPEG_VERSION_REGEX.find(firstLine)?.groupValues?.getOrNull(1)
+    }
+
+    internal fun parseNodeVersion(output: String): String? {
+        val firstLine = output.lineSequence().firstOrNull { it.isNotBlank() }?.trim() ?: return null
+        return NODE_VERSION_REGEX.find(firstLine)?.groupValues?.getOrNull(1)
+    }
 }
 
 enum class NativeSourceKind { BUNDLED, HELPER }

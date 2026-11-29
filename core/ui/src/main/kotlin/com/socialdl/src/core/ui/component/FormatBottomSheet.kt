@@ -2,6 +2,7 @@ package com.socialdl.src.core.ui.component
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -129,7 +130,7 @@ fun FormatBottomSheet(
     ) {
         AnimatedContent(
             targetState = showFormatSubmenu,
-            transitionSpec = { fadeIn() togetherWith fadeOut() },
+            transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(120)) },
             label = "SheetViewTransition"
         ) { isSubmenu ->
             if (isSubmenu) {

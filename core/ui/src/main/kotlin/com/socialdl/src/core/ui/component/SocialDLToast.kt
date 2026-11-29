@@ -1,6 +1,8 @@
 package com.socialdl.src.core.ui.component
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -102,8 +104,16 @@ fun SocialDLToastHost(
     ) {
         AnimatedVisibility(
             visible = toast != null,
-            enter = fadeIn() + slideInVertically(initialOffsetY = { it / 2 }),
-            exit = fadeOut() + slideOutVertically(targetOffsetY = { it / 2 })
+            enter = fadeIn(tween(160, easing = FastOutSlowInEasing)) +
+                slideInVertically(
+                    animationSpec = tween(160, easing = FastOutSlowInEasing),
+                    initialOffsetY = { it / 2 }
+                ),
+            exit = fadeOut(tween(130, easing = FastOutSlowInEasing)) +
+                slideOutVertically(
+                    animationSpec = tween(130, easing = FastOutSlowInEasing),
+                    targetOffsetY = { it / 2 }
+                )
         ) {
             lastToast?.let { current ->
                 Surface(

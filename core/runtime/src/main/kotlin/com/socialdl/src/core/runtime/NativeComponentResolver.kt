@@ -56,7 +56,7 @@ class NativeComponentResolver @Inject constructor(
             }
             fallbackReason = rejection ?: "helper runtime could not be prepared"
         }
-        return NativeRuntime.prepare(runtimeRoot(), spec, bundledSource(spec))
+        return NativeRuntime.prepare(runtimeRoot(), spec, bundledSource())
             ?.also { report(it, fallbackReason) }
     }
 
@@ -76,15 +76,15 @@ class NativeComponentResolver @Inject constructor(
         kind = NativeSourceKind.HELPER,
         key = "helper-${helper.versionCode}",
         nativeLibraryDir = helper.nativeLibraryDir,
-        version = helper.versionName ?: "unknown",
+        version = helper.versionName?.takeIf { it.isNotBlank() } ?: UNKNOWN_NATIVE_VERSION,
         packageName = helper.packageName,
     )
 
-    private fun bundledSource(spec: NativeComponentSpec) = NativeComponentSource(
+    private fun bundledSource() = NativeComponentSource(
         kind = NativeSourceKind.BUNDLED,
         key = "bundled",
         nativeLibraryDir = File(context.applicationInfo.nativeLibraryDir),
-        version = spec.baselineVersion,
+        version = UNKNOWN_NATIVE_VERSION,
     )
 
     /** Outside filesDir so Auto Backup and device transfer skip these large, rebuildable trees. */

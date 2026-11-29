@@ -5,6 +5,13 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Icon
@@ -61,7 +68,17 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     containerColor = SocialDLBg,
                     bottomBar = {
-                        if (showBottomBar) {
+                        AnimatedVisibility(
+                            visible = showBottomBar,
+                            enter = slideInVertically(
+                                animationSpec = tween(180, easing = FastOutSlowInEasing),
+                                initialOffsetY = { it }
+                            ) + fadeIn(animationSpec = tween(150, easing = FastOutSlowInEasing)),
+                            exit = slideOutVertically(
+                                animationSpec = tween(160, easing = FastOutSlowInEasing),
+                                targetOffsetY = { it }
+                            ) + fadeOut(animationSpec = tween(120, easing = FastOutSlowInEasing))
+                        ) {
                             SocialDLBottomBar(
                                 destinations = TopLevelDestination.entries,
                                 onNavigateToDestination = { destination ->
