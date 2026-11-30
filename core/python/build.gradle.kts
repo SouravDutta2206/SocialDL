@@ -8,6 +8,13 @@ plugins {
     alias(libs.plugins.chaquopy)
 }
 
+val targetAbis = providers.gradleProperty("socialdl.abis")
+    .orElse("arm64-v8a")
+    .get()
+    .split(",")
+    .map { it.trim() }
+    .filter { it.isNotEmpty() }
+
 android {
     namespace = "com.socialdl.src.core.python"
     compileSdk = 35
@@ -15,19 +22,9 @@ android {
     defaultConfig {
         minSdk = 24
         ndk {
-            // Keep Chaquopy limited to the ABI that has real Node/FFmpeg binaries.
-            abiFilters += listOf("arm64-v8a")
-        }
-    }
-
-    sourceSets {
-        getByName("main") {
-            // Chaquopy 15.0.1 has no type-safe Kotlin-DSL accessor for the per-source-set
-            // "python" extension, so we resolve it reflectively. This is now the ONLY
-            // reflective call in the build — do not copy it to other modules.
-            (this as ExtensionAware).extensions.getByName("python").let { py ->
-                py.javaClass.getMethod("srcDir", Any::class.java).invoke(py, File(rootDir, "python/src/main/python"))
-            }
+            // Defaults to arm64-v8a for local builds; CI passes -Psocialdl.abis=<abi>
+            // so each per-ABI release APK bundles only its own Chaquopy runtime.
+            abiFilters += targetAbis
         }
     }
 
@@ -43,6 +40,12 @@ android {
 }
 
 chaquopy {
+    sourceSets {
+        getByName("main") {
+            srcDir(File(rootDir, "python/src/main/python"))
+        }
+    }
+
     defaultConfig {
         // Machine-specific interpreter path: -P property wins, then SOCIALDL_PYTHON.
         // Unset or missing file → Chaquopy falls back to `python` on PATH (CI).

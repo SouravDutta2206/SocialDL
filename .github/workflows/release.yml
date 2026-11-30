@@ -1,0 +1,400 @@
+name: Release SocialDL
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version (e.g. 1.0.0; defaults to git tag or app/build.gradle.kts)'
+        required: false
+        default: ''
+      packages_repo:
+        description: 'GitHub repo hosting FFmpeg & Node jniLibs releases'
+        required: false
+        default: 'SouravDutta2206/SocialDL-packages'
+      ffmpeg_tag:
+        description: 'FFmpeg release tag override (empty = latest ffmpeg-v* release)'
+        required: false
+        default: ''
+      node_tag:
+        description: 'Node.js release tag override (empty = latest node-v* release)'
+        required: false
+        default: ''
+      prerelease:
+        description: 'Mark GitHub Release as pre-release'
+        type: boolean
+        default: false
+      publish_release:
+        description: 'Create/update draft GitHub Release after all ABI builds succeed'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # 1. Run all tests before any native package download or release build
+  # ---------------------------------------------------------------------------
+  test:
+    name: Run tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Run Python unit tests
+        run: |
+          if [ -d python/tests ]; then
+            python -m unittest discover -s python/tests -v
+          else
+            echo "::notice::python/tests not present in checkout; skipping Python unit tests."
+          fi
+
+      - name: Run Android release unit tests
+        run: ./gradlew testReleaseUnitTest --no-daemon
+
+  # ---------------------------------------------------------------------------
+  # 2. Resolve release version and latest FFmpeg + Node tags from SocialDL-packages
+  # ---------------------------------------------------------------------------
+  resolve-packages:
+    name: Resolve native packages & version
+    needs: test
+    runs-on: ubuntu-latest
+    outputs:
+      packages_repo: ${{ steps.resolve.outputs.packages_repo }}
+      release_tag: ${{ steps.resolve.outputs.release_tag }}
+      version_name: ${{ steps.resolve.outputs.version_name }}
+      version_code: ${{ steps.resolve.outputs.version_code }}
+      ffmpeg_tag: ${{ steps.resolve.outputs.ffmpeg_tag }}
+      ffmpeg_version: ${{ steps.resolve.outputs.ffmpeg_version }}
+      node_tag: ${{ steps.resolve.outputs.node_tag }}
+      node_version: ${{ steps.resolve.outputs.node_version }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve versions & latest package releases
+        id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PACKAGES_REPO: ${{ inputs.packages_repo || 'SouravDutta2206/SocialDL-packages' }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_FFMPEG_TAG: ${{ inputs.ffmpeg_tag }}
+          INPUT_NODE_TAG: ${{ inputs.node_tag }}
+        run: |
+          set -euo pipefail
+
+          # App version
+          if [ -n "$INPUT_VERSION" ]; then
+            VERSION_NAME="${INPUT_VERSION#v}"
+            RELEASE_TAG="v${VERSION_NAME}"
+          elif [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            RELEASE_TAG="${GITHUB_REF#refs/tags/}"
+            VERSION_NAME="${RELEASE_TAG#v}"
+          else
+            VERSION_NAME="$(grep -oP 'versionName\s*=\s*.*orElse\("\K[^"]+' app/build.gradle.kts || echo '1.0.0')"
+            RELEASE_TAG="v${VERSION_NAME}"
+          fi
+
+          # Monotonic versionCode: major*10000 + minor*100 + patch (falls back to run number)
+          if [[ "$VERSION_NAME" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+) ]]; then
+            VERSION_CODE=$(( 10#${BASH_REMATCH[1]} * 10000 + 10#${BASH_REMATCH[2]} * 100 + 10#${BASH_REMATCH[3]} ))
+          else
+            VERSION_CODE="${GITHUB_RUN_NUMBER}"
+          fi
+
+          # Query latest non-draft, non-prerelease ffmpeg-v* and node-v* releases
+          RELEASES_JSON="$(gh api "repos/${PACKAGES_REPO}/releases?per_page=100")"
+
+          if [ -n "$INPUT_FFMPEG_TAG" ]; then
+            FFMPEG_TAG="$INPUT_FFMPEG_TAG"
+          else
+            FFMPEG_TAG="$(jq -r '[.[] | select(.draft == false and .prerelease == false and (.tag_name | startswith("ffmpeg-v")))] | first | .tag_name // empty' <<< "$RELEASES_JSON")"
+          fi
+
+          if [ -n "$INPUT_NODE_TAG" ]; then
+            NODE_TAG="$INPUT_NODE_TAG"
+          else
+            NODE_TAG="$(jq -r '[.[] | select(.draft == false and .prerelease == false and (.tag_name | startswith("node-v")))] | first | .tag_name // empty' <<< "$RELEASES_JSON")"
+          fi
+
+          [ -n "$FFMPEG_TAG" ] || { echo "::error::Could not find any ffmpeg-v* release in ${PACKAGES_REPO}"; exit 1; }
+          [ -n "$NODE_TAG" ]   || { echo "::error::Could not find any node-v* release in ${PACKAGES_REPO}"; exit 1; }
+
+          FFMPEG_VERSION="${FFMPEG_TAG#ffmpeg-v}"
+          NODE_VERSION="${NODE_TAG#node-v}"
+
+          echo "App release : ${RELEASE_TAG} (versionName=${VERSION_NAME}, versionCode=${VERSION_CODE})"
+          echo "FFmpeg      : ${FFMPEG_TAG} (${FFMPEG_VERSION})"
+          echo "Node.js     : ${NODE_TAG} (${NODE_VERSION})"
+
+          {
+            echo "packages_repo=${PACKAGES_REPO}"
+            echo "release_tag=${RELEASE_TAG}"
+            echo "version_name=${VERSION_NAME}"
+            echo "version_code=${VERSION_CODE}"
+            echo "ffmpeg_tag=${FFMPEG_TAG}"
+            echo "ffmpeg_version=${FFMPEG_VERSION}"
+            echo "node_tag=${NODE_TAG}"
+            echo "node_version=${NODE_VERSION}"
+          } >> "$GITHUB_OUTPUT"
+
+  # ---------------------------------------------------------------------------
+  # 3. Compile one production (release) APK per ABI in parallel
+  # ---------------------------------------------------------------------------
+  build:
+    name: Build release (${{ matrix.abi }})
+    needs: [test, resolve-packages]
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        abi:
+          - arm64-v8a
+          - armeabi-v7a
+          - x86
+          - x86_64
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Download & verify FFmpeg and Node (${{ matrix.abi }})
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PACKAGES_REPO: ${{ needs.resolve-packages.outputs.packages_repo }}
+          FFMPEG_TAG: ${{ needs.resolve-packages.outputs.ffmpeg_tag }}
+          FFMPEG_VERSION: ${{ needs.resolve-packages.outputs.ffmpeg_version }}
+          NODE_TAG: ${{ needs.resolve-packages.outputs.node_tag }}
+          NODE_VERSION: ${{ needs.resolve-packages.outputs.node_version }}
+          ABI: ${{ matrix.abi }}
+        run: |
+          set -euo pipefail
+          STAGE="${RUNNER_TEMP}/native-${ABI}"
+          mkdir -p "${STAGE}/ffmpeg" "${STAGE}/node"
+
+          FFMPEG_ASSET="ffmpeg-${FFMPEG_VERSION}-${ABI}-jniLibs.zip"
+          NODE_ASSET="node-${NODE_VERSION}-${ABI}-jniLibs.zip"
+
+          gh release download "$FFMPEG_TAG" -R "$PACKAGES_REPO" \
+            -p "$FFMPEG_ASSET" -p "SHA256SUMS.txt" -D "${STAGE}/ffmpeg"
+          (cd "${STAGE}/ffmpeg" && sha256sum -c --ignore-missing SHA256SUMS.txt)
+
+          gh release download "$NODE_TAG" -R "$PACKAGES_REPO" \
+            -p "$NODE_ASSET" -p "SHA256SUMS.txt" -D "${STAGE}/node"
+          (cd "${STAGE}/node" && sha256sum -c --ignore-missing SHA256SUMS.txt)
+
+          FFMPEG_DEST="core/ffmpeg/src/main/jniLibs/${ABI}"
+          NODE_DEST="core/node/src/main/jniLibs/${ABI}"
+          rm -rf "$FFMPEG_DEST" "$NODE_DEST"
+          mkdir -p "$FFMPEG_DEST" "$NODE_DEST"
+
+          unzip -qo "${STAGE}/ffmpeg/${FFMPEG_ASSET}" '*.so' -d "$FFMPEG_DEST"
+          unzip -qo "${STAGE}/node/${NODE_ASSET}" '*.so' -d "$NODE_DEST"
+
+          # Sanity-check ELF magic on executables and ZIP integrity on payloads
+          for bin in "${FFMPEG_DEST}/libffmpeg.so" "${NODE_DEST}/libnode.so"; do
+            [ -f "$bin" ] || { echo "::error::Missing binary: $bin"; exit 1; }
+            magic="$(head -c 4 "$bin" | od -An -tx1 | tr -d ' \n')"
+            [ "$magic" = "7f454c46" ] || { echo "::error::Not an ELF binary: $bin"; exit 1; }
+          done
+          for payload in "${FFMPEG_DEST}/libffmpeg.zip.so" "${NODE_DEST}/libnode.zip.so"; do
+            [ -f "$payload" ] || { echo "::error::Missing payload: $payload"; exit 1; }
+            unzip -tqq "$payload"
+          done
+
+          ls -lh "$FFMPEG_DEST" "$NODE_DEST"
+
+      - name: Decode release keystore
+        id: signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            KEYSTORE_PATH="${RUNNER_TEMP}/release.keystore"
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+            echo "keystore_path=${KEYSTORE_PATH}" >> "$GITHUB_OUTPUT"
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::ANDROID_KEYSTORE_BASE64 secret not set; building unsigned release APK."
+            echo "keystore_path=" >> "$GITHUB_OUTPUT"
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Assemble release APK (${{ matrix.abi }})
+        env:
+          SOCIALDL_KEYSTORE_PATH: ${{ steps.signing.outputs.keystore_path }}
+          SOCIALDL_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          SOCIALDL_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          SOCIALDL_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          HELPER_CERT_SHA256: ${{ secrets.HELPER_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          EXTRA_ARGS=()
+          if [ -n "$HELPER_CERT_SHA256" ]; then
+            EXTRA_ARGS+=("-Psocialdl.helperCertSha256=${HELPER_CERT_SHA256}")
+          fi
+
+          ./gradlew :app:assembleRelease \
+            -Psocialdl.abis=${{ matrix.abi }} \
+            -Psocialdl.versionName=${{ needs.resolve-packages.outputs.version_name }} \
+            -Psocialdl.versionCode=${{ needs.resolve-packages.outputs.version_code }} \
+            "${EXTRA_ARGS[@]}" \
+            --no-daemon
+
+      - name: Verify & stage release APK (${{ matrix.abi }})
+        env:
+          ABI: ${{ matrix.abi }}
+          VERSION_NAME: ${{ needs.resolve-packages.outputs.version_name }}
+          IS_SIGNED: ${{ steps.signing.outputs.signed }}
+        run: |
+          set -euo pipefail
+          APK_DIR="app/build/outputs/apk/release"
+          if [ "$IS_SIGNED" = "true" ]; then
+            SRC_APK="${APK_DIR}/app-release.apk"
+            OUT_NAME="SocialDL-${VERSION_NAME}-${ABI}.apk"
+          else
+            SRC_APK="${APK_DIR}/app-release-unsigned.apk"
+            OUT_NAME="SocialDL-${VERSION_NAME}-${ABI}-unsigned.apk"
+          fi
+
+          [ -f "$SRC_APK" ] || { echo "::error::Expected APK not found: $SRC_APK"; ls -la "$APK_DIR"; exit 1; }
+
+          # Verify expected native libraries are packaged inside the APK
+          APK_ENTRIES="$(unzip -Z1 "$SRC_APK")"
+          for expected in \
+            "lib/${ABI}/libffmpeg.so" \
+            "lib/${ABI}/libffmpeg.zip.so" \
+            "lib/${ABI}/libnode.so" \
+            "lib/${ABI}/libnode.zip.so"; do
+            grep -qx "$expected" <<< "$APK_ENTRIES" || { echo "::error::APK missing $expected"; exit 1; }
+          done
+
+          mkdir -p dist
+          cp "$SRC_APK" "dist/${OUT_NAME}"
+          ls -lh "dist/${OUT_NAME}"
+
+      - name: Upload APK artifact (${{ matrix.abi }})
+        uses: actions/upload-artifact@v4
+        with:
+          name: apk-${{ matrix.abi }}
+          path: dist/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+  # ---------------------------------------------------------------------------
+  # 4. Create or update a draft GitHub Release with all per-ABI APKs for review
+  # ---------------------------------------------------------------------------
+  publish:
+    name: Create Draft GitHub Release
+    needs: [resolve-packages, build]
+    if: github.event_name == 'push' || inputs.publish_release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download all ABI APK artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: apk-*
+          path: release-assets
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS.txt
+        run: |
+          set -euo pipefail
+          cd release-assets
+          sha256sum *.apk | sort -k2 > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Create or update draft GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ needs.resolve-packages.outputs.release_tag }}
+          VERSION_NAME: ${{ needs.resolve-packages.outputs.version_name }}
+          PACKAGES_REPO: ${{ needs.resolve-packages.outputs.packages_repo }}
+          FFMPEG_TAG: ${{ needs.resolve-packages.outputs.ffmpeg_tag }}
+          FFMPEG_VERSION: ${{ needs.resolve-packages.outputs.ffmpeg_version }}
+          NODE_TAG: ${{ needs.resolve-packages.outputs.node_tag }}
+          NODE_VERSION: ${{ needs.resolve-packages.outputs.node_version }}
+          IS_PRERELEASE: ${{ inputs.prerelease || false }}
+        run: |
+          set -euo pipefail
+
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" release-assets/* --clobber
+            echo "::notice::Updated assets on existing release ${RELEASE_TAG}; existing release notes were preserved."
+          else
+            GENERATED_NOTES="$(gh api "repos/${GH_REPO}/releases/generate-notes" \
+              -f tag_name="${RELEASE_TAG}" \
+              -f target_commitish="${GITHUB_SHA}" \
+              --jq '.body // empty' 2>/dev/null || true)"
+
+            NOTES_FILE="${RUNNER_TEMP}/release-notes.md"
+            {
+              echo "## SocialDL ${RELEASE_TAG}"
+              echo ""
+              if [ -n "$GENERATED_NOTES" ]; then
+                printf '%s\n\n' "$GENERATED_NOTES"
+              fi
+              cat <<EOF
+          ### Bundled Native Binaries (from \`${PACKAGES_REPO}\`)
+          - **FFmpeg:** \`${FFMPEG_VERSION}\` (\`${FFMPEG_TAG}\`)
+          - **Node.js:** \`${NODE_VERSION}\` (\`${NODE_TAG}\`)
+
+          ### Which APK should I install?
+          - **\`arm64-v8a\`** — Most modern Android phones & tablets (recommended)
+          - **\`armeabi-v7a\`** — Older 32-bit ARM devices
+          - **\`x86_64\`** — 64-bit x86 emulators / Chromebooks
+          - **\`x86\`** — 32-bit x86 emulators
+
+          Verify integrity with \`SHA256SUMS.txt\`.
+          EOF
+            } > "$NOTES_FILE"
+
+            EXTRA=(--draft)
+            if [ "$IS_PRERELEASE" = "true" ]; then
+              EXTRA+=(--prerelease)
+            fi
+            gh release create "$RELEASE_TAG" release-assets/* \
+              --title "SocialDL ${RELEASE_TAG}" \
+              --notes-file "$NOTES_FILE" \
+              --target "${GITHUB_SHA}" \
+              "${EXTRA[@]}"
+          fi

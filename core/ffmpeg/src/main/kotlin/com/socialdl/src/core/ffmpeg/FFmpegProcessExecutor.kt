@@ -21,13 +21,13 @@ import javax.inject.Singleton
  * terminates the process.
  */
 @Singleton
-class FFmpegProcessExecutor @Inject constructor(
+open class FFmpegProcessExecutor @Inject constructor(
     private val binaryProvider: FFmpegBinaryProvider
 ) {
     private val tag = "FFmpegExecutor"
 
     /** Callers can fail with a typed error before spawning a missing binary. */
-    fun isAvailable(): Boolean = binaryProvider.isAvailable()
+    open fun isAvailable(): Boolean = binaryProvider.isAvailable()
 
     private companion object {
         /** Large muxes can legitimately take a while; this bounds a hung process. */
@@ -39,7 +39,7 @@ class FFmpegProcessExecutor @Inject constructor(
         const val MAX_ERROR_TAIL_CHARS = 4 * 1024
     }
 
-    suspend fun run(
+    open suspend fun run(
         args: List<String>,
         timeoutMs: Long = DEFAULT_TIMEOUT_MS,
         /**

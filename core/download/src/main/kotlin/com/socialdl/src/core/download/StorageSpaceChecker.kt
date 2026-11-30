@@ -20,7 +20,7 @@ import javax.inject.Singleton
  * The provider is a constructor seam so the unit tests need no Android framework.
  */
 @Singleton
-class StorageSpaceChecker internal constructor(
+class StorageSpaceChecker constructor(
     private val availableBytesProvider: () -> Long,
 ) {
     @Inject

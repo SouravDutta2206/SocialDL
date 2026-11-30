@@ -6,6 +6,13 @@ plugins {
     alias(libs.plugins.hilt)
 }
 
+val targetAbis = providers.gradleProperty("socialdl.abis")
+    .orElse("arm64-v8a")
+    .get()
+    .split(",")
+    .map { it.trim() }
+    .filter { it.isNotEmpty() }
+
 android {
     namespace = "com.socialdl.src"
     compileSdk = 35
@@ -14,17 +21,45 @@ android {
         applicationId = "com.socialdl.src"
         minSdk = 24
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = providers.gradleProperty("socialdl.versionCode")
+            .map(String::toInt)
+            .orElse(1)
+            .get()
+        versionName = providers.gradleProperty("socialdl.versionName")
+            .orElse("1.0.0")
+            .get()
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         ndk {
-            // Only arm64-v8a ships real Node/FFmpeg binaries. The other ABIs were
-            // committed as Git LFS pointer text files; including them produces an
-            // APK whose native tools fail at runtime. Re-add an ABI only after its
-            // .so files are real ELF binaries and have been tested on-device.
-            abiFilters += listOf("arm64-v8a")
+            // Defaults to arm64-v8a for local builds; CI passes -Psocialdl.abis=<abi>
+            // to compile one standalone release APK per ABI.
+            abiFilters += targetAbis
+        }
+    }
+
+    signingConfigs {
+        val storeFilePath = providers.gradleProperty("socialdl.signing.storeFile")
+            .orElse(providers.environmentVariable("SOCIALDL_KEYSTORE_PATH"))
+            .orNull
+            ?.takeIf { it.isNotBlank() }
+        val storePasswordVal = providers.gradleProperty("socialdl.signing.storePassword")
+            .orElse(providers.environmentVariable("SOCIALDL_KEYSTORE_PASSWORD"))
+            .orNull
+        val keyAliasVal = providers.gradleProperty("socialdl.signing.keyAlias")
+            .orElse(providers.environmentVariable("SOCIALDL_KEY_ALIAS"))
+            .orNull
+        val keyPasswordVal = providers.gradleProperty("socialdl.signing.keyPassword")
+            .orElse(providers.environmentVariable("SOCIALDL_KEY_PASSWORD"))
+            .orNull
+
+        if (storeFilePath != null && storePasswordVal != null && keyAliasVal != null && keyPasswordVal != null) {
+            create("release") {
+                storeFile = file(storeFilePath)
+                storePassword = storePasswordVal
+                keyAlias = keyAliasVal
+                keyPassword = keyPasswordVal
+            }
         }
     }
 
@@ -37,6 +72,7 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            signingConfigs.findByName("release")?.let { signingConfig = it }
         }
         debug {
             isMinifyEnabled = false

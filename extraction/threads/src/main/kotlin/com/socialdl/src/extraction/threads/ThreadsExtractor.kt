@@ -131,7 +131,7 @@ class ThreadsExtractor @Inject constructor(
         }
     }
 
-    private suspend fun decodeAndMap(rawJson: String, sourceUrl: String): ExtractionResult {
+    internal suspend fun decodeAndMap(rawJson: String, sourceUrl: String): ExtractionResult {
         Logger.d(tag, "Threads raw extraction JSON: ${rawJson.take(1500)}")
         val dto = try {
             ExtractionJson.decodeFromString<ThreadsExtractionDto>(rawJson)
