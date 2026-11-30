@@ -67,7 +67,7 @@ Open **Settings** from the top bar to configure:
 
 SocialDL bundles prebuilt native **FFmpeg** (for muxing and transcoding) and **Node.js** (for JavaScript runtime tasks used during extraction). To keep this repository lightweight, those prebuilt binaries are built and published separately in:
 
-- **[SouravDutta2206/SocialDL-packages](https://github.com/SouravDutta2206/SocialDL-packages)**
+- **[SocialDL-packages](https://github.com/SouravDutta2206/SocialDL-packages)**
 
 Each `ffmpeg-v*` and `node-v*` release in `SocialDL-packages` provides per-ABI archives (`ffmpeg-<version>-<abi>-jniLibs.zip`, `node-<version>-<abi>-jniLibs.zip`).
 
@@ -91,7 +91,7 @@ GitHub Actions release builds automatically fetch and verify the latest `ffmpeg-
 - **JDK 17** (Temurin or equivalent)
 - **Android SDK** (`compileSdk = 35`, `minSdk = 24`)
 - **Python 3.11** (used by Chaquopy at build time to install pip dependencies)
-- Native FFmpeg & Node `jniLibs` for your target ABI(s) (see [Native Packages Repository](#native-packages-repository))
+- Native FFmpeg & Node `jniLibs` for your target ABI(s) (see [Native Packages Repository](https://github.com/SouravDutta2206/SocialDL-packages))
 
 ### Clone & Build Debug APK
 
