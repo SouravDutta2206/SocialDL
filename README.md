@@ -115,19 +115,22 @@ SOCIALDL_PYTHON=/path/to/python3.11 ./gradlew assembleDebug
 ---
 ## Running Tests
 
-Run the Android unit tests, Android lint checks, and Python bridge unit tests:
+Tests are maintained in the companion **[SocialDL-tests](https://github.com/SouravDutta2206/SocialDL-tests)** repository to keep this repository clean. Clone it alongside `SocialDL` (e.g. `../SocialDL-tests`) and attach it on demand:
 
 ```sh
 # Android unit tests (debug or release)
-./gradlew testDebugUnitTest
-./gradlew testReleaseUnitTest
+# Note: in PowerShell, quote "-Psocialdl.testsDir=..\SocialDL-tests"
+./gradlew testDebugUnitTest -Psocialdl.testsDir=../SocialDL-tests
+./gradlew testReleaseUnitTest -Psocialdl.testsDir=../SocialDL-tests
 
 # Android Lint
 ./gradlew lintDebug
 
 # Python bridge unit tests
-python -m unittest discover -s python/tests -v
+SOCIALDL_PYTHON_SRC=python/src/main/python python -m unittest discover -s ../SocialDL-tests/python/tests -v
 ```
+
+GitHub Actions automatically checks out `SocialDL-tests` and runs both suites before building release APKs.
 
 ---
 

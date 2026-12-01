@@ -14,6 +14,14 @@ on:
         description: 'GitHub repo hosting FFmpeg & Node jniLibs releases'
         required: false
         default: 'SouravDutta2206/SocialDL-packages'
+      tests_repo:
+        description: 'GitHub repo hosting the external Android & Python test suite'
+        required: false
+        default: 'SouravDutta2206/SocialDL-tests'
+      tests_ref:
+        description: 'Branch, tag, or commit SHA in tests_repo (empty = default branch)'
+        required: false
+        default: ''
       ffmpeg_tag:
         description: 'FFmpeg release tag override (empty = latest ffmpeg-v* release)'
         required: false
@@ -49,6 +57,13 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Checkout external test suite
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.tests_repo || 'SouravDutta2206/SocialDL-tests' }}
+          ref: ${{ inputs.tests_ref }}
+          path: .external-tests
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
@@ -64,15 +79,17 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Run Python unit tests
-        run: |
-          if [ -d python/tests ]; then
-            python -m unittest discover -s python/tests -v
-          else
-            echo "::notice::python/tests not present in checkout; skipping Python unit tests."
-          fi
+        env:
+          SOCIALDL_PYTHON_SRC: python/src/main/python
+        run: python -m unittest discover -s .external-tests/python/tests -v
 
       - name: Run Android release unit tests
-        run: ./gradlew testReleaseUnitTest --no-daemon
+        run: |
+          set -euo pipefail
+          ./gradlew testReleaseUnitTest -Psocialdl.testsDir=.external-tests --no-daemon
+          TEST_REPORTS="$(find . -path '*/build/test-results/testReleaseUnitTest/TEST-*.xml' | wc -l)"
+          echo "Verified ${TEST_REPORTS} JUnit XML test report(s) generated."
+          [ "$TEST_REPORTS" -gt 0 ] || { echo "::error::No unit test reports were generated from .external-tests"; exit 1; }
 
   # ---------------------------------------------------------------------------
   # 2. Resolve release version and latest FFmpeg + Node tags from SocialDL-packages

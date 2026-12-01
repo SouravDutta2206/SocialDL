@@ -63,11 +63,11 @@ dump.xml
 *.trace
 
 # ------------------------------------------------------------------------------
-# 3. Test Folders
+# 3. External Test Suite Checkout
 # ------------------------------------------------------------------------------
-# Tests and docs are versioned. Only their build outputs are ignored (see the
-# build/ rules above). Do not re-add **/src/test/ or tests/ here: CI must be able
-# to see and run the suite.
+# Tests live in the companion SocialDL-tests repository and are attached on
+# demand via -Psocialdl.testsDir (CI checks them out into .external-tests/).
+.external-tests/
 
 # ------------------------------------------------------------------------------
 # 4. IDE & Editor Specific Files
