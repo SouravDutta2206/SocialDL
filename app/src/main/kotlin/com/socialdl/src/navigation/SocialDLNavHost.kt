@@ -18,6 +18,10 @@ import com.socialdl.src.feature.home.navigation.HOME_ROUTE
 import com.socialdl.src.feature.home.navigation.homeScreen
 import com.socialdl.src.feature.settings.navigation.navigateToSettings
 import com.socialdl.src.feature.settings.navigation.settingsScreen
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+
+private val EMPTY_SHARED_URL: StateFlow<String?> = MutableStateFlow(null)
 
 private const val TAB_FADE_MS = 120
 private const val PUSH_SLIDE_MS = 200
@@ -36,7 +40,9 @@ private fun isTopLevelSwitch(fromRoute: String?, toRoute: String?): Boolean =
 fun SocialDLNavHost(
     navController: NavHostController,
     modifier: Modifier = Modifier,
-    startDestination: String = HOME_ROUTE
+    startDestination: String = HOME_ROUTE,
+    pendingSharedUrl: StateFlow<String?> = EMPTY_SHARED_URL,
+    onSharedUrlConsumed: () -> Unit = {},
 ) {
     // §2.6 — one capture destination for every platform; it is launched from both the
     // Home auth-wall card and Settings → cookies, which pass the Platform they need.
@@ -91,7 +97,9 @@ fun SocialDLNavHost(
     ) {
         homeScreen(
             onNavigateToSettings = { navController.navigateToSettings() },
-            onNavigateToSignIn = signIn
+            onNavigateToSignIn = signIn,
+            pendingSharedUrl = pendingSharedUrl,
+            onSharedUrlConsumed = onSharedUrlConsumed,
         )
 
         downloadsScreen(

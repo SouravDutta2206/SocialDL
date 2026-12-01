@@ -2,6 +2,7 @@ package com.socialdl.src.extraction.api
 
 import com.socialdl.src.core.model.Platform
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class UrlPlatformResolverTest {
@@ -91,5 +92,34 @@ class UrlPlatformResolverTest {
         urls.forEach { url ->
             assertEquals("expected UNKNOWN for $url", Platform.UNKNOWN, UrlPlatformResolver.resolvePlatform(url))
         }
+    }
+
+    @Test
+    fun extractsUrlFromSharedText() {
+        assertNull(UrlPlatformResolver.extractUrl("   "))
+        assertEquals(
+            "https://youtu.be/dQw4w9WgXcQ?si=abc",
+            UrlPlatformResolver.extractUrl("Check out this video!\nhttps://youtu.be/dQw4w9WgXcQ?si=abc")
+        )
+        assertEquals(
+            "https://www.instagram.com/reel/C8x7yZ_123/",
+            UrlPlatformResolver.extractUrl("Watch (https://www.instagram.com/reel/C8x7yZ_123/).")
+        )
+        assertEquals(
+            "https://x.com/user/status/1234567890",
+            UrlPlatformResolver.extractUrl("Shared from https://example.com -> https://x.com/user/status/1234567890")
+        )
+        assertEquals(
+            "youtu.be/dQw4w9WgXcQ",
+            UrlPlatformResolver.extractUrl("Check out youtu.be/dQw4w9WgXcQ!")
+        )
+        assertEquals(
+            "https://example.com/wiki/Foo_(bar)",
+            UrlPlatformResolver.extractUrl("See https://example.com/wiki/Foo_(bar).")
+        )
+        assertEquals(
+            "just some plain text",
+            UrlPlatformResolver.extractUrl("  just some plain text  ")
+        )
     }
 }

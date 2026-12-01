@@ -138,6 +138,35 @@ class HomeViewModelTest {
     }
 
     @Test
+    fun `onSharedUrlReceived populates query and triggers extraction`() = runTest(testDispatcher) {
+        val url = "https://www.youtube.com/watch?v=shared123"
+        val item = sampleItem(Platform.YOUTUBE, url, title = "Shared Video")
+        ytExtractor.result = ExtractionResult.Success(listOf(item))
+
+        viewModel.onSharedUrlReceived("  $url  ")
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertFalse(state.isLoading)
+        assertEquals("", state.query)
+        assertEquals(1, state.mediaItems.size)
+        assertEquals("Shared Video", state.mediaItems.single().title)
+    }
+
+    @Test
+    fun `onSharedUrlReceived keeps unsupported text in query and posts error`() = runTest(testDispatcher) {
+        val messages = mutableListOf<UiMessage>()
+        val job = launch(testDispatcher) { viewModel.messages.toList(messages) }
+
+        viewModel.onSharedUrlReceived("https://example.com/unsupported")
+        advanceUntilIdle()
+
+        assertEquals("https://example.com/unsupported", viewModel.uiState.value.query)
+        assertTrue(messages.last().isError)
+        job.cancel()
+    }
+
+    @Test
     fun `auth wall sets recapture state and onAuthSignInCompleted auto-retries extraction`() = runTest(testDispatcher) {
         val url = "https://www.youtube.com/watch?v=restricted"
         ytExtractor.result = ExtractionResult.Error(ExtractionError.AuthWallDetected(Platform.YOUTUBE, "Sign in"))

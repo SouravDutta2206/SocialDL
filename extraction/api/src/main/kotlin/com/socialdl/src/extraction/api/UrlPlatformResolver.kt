@@ -94,4 +94,62 @@ object UrlPlatformResolver {
     private val HOST_PORT_PREFIX = Pattern.compile(
         "^[a-zA-Z0-9-]+(?:\\.[a-zA-Z0-9-]+)+:\\d+(?:[/?#]|$)"
     )
+
+    private val HTTP_URL_REGEX = Pattern.compile("https?://\\S+", Pattern.CASE_INSENSITIVE)
+
+    /**
+     * Extracts a URL from shared text that may include surrounding captions or titles
+     * (e.g. `"Check out this video https://youtu.be/abc123"`).
+     *
+     * Prefers the first `http(s)://` URL that resolves to a supported [Platform], then
+     * falls back to the first `http(s)://` URL, then to any whitespace-delimited token
+     * resolving to a supported [Platform] (for scheme-less links), and finally to the
+     * trimmed input so callers can surface an unsupported-link error rather than silently
+     * dropping the share. Returns `null` only when [text] is blank.
+     */
+    fun extractUrl(text: String): String? {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return null
+
+        val httpUrls = mutableListOf<String>()
+        val matcher = HTTP_URL_REGEX.matcher(trimmed)
+        while (matcher.find()) {
+            val cleaned = trimTrailingUrlPunctuation(matcher.group())
+            if (cleaned.isNotEmpty()) {
+                httpUrls += cleaned
+            }
+        }
+
+        if (httpUrls.isNotEmpty()) {
+            return httpUrls.firstOrNull { resolvePlatform(it) != Platform.UNKNOWN }
+                ?: httpUrls.first()
+        }
+
+        val schemeLessSupported = trimmed
+            .split(Regex("\\s+"))
+            .map { trimTrailingUrlPunctuation(it) }
+            .firstOrNull { it.isNotEmpty() && resolvePlatform(it) != Platform.UNKNOWN }
+
+        return schemeLessSupported ?: trimmed
+    }
+
+    private fun trimTrailingUrlPunctuation(raw: String): String {
+        var result = raw.trimStart('(', '[', '{', '<', '"', '\'')
+        while (result.isNotEmpty()) {
+            val last = result.last()
+            val shouldStrip = when (last) {
+                '.', ',', ';', ':', '!', '"', '\'', '>' -> true
+                ')' -> result.count { it == ')' } > result.count { it == '(' }
+                ']' -> result.count { it == ']' } > result.count { it == '[' }
+                '}' -> result.count { it == '}' } > result.count { it == '{' }
+                else -> false
+            }
+            if (shouldStrip) {
+                result = result.dropLast(1)
+            } else {
+                break
+            }
+        }
+        return result
+    }
 }

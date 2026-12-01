@@ -292,6 +292,13 @@ class HomeViewModel @Inject constructor(
         _uiState.update { it.copy(query = newQuery) }
     }
 
+    fun onSharedUrlReceived(url: String) {
+        val trimmed = url.trim()
+        if (trimmed.isEmpty()) return
+        onQueryChange(trimmed)
+        submitQuery(trimmed)
+    }
+
     fun submitQuery(query: String) {
         val trimmed = query.trim()
         if (trimmed.isEmpty()) return
