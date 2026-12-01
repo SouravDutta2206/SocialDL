@@ -1,6 +1,7 @@
 package com.socialdl.src.core.download
 
 import com.socialdl.src.core.model.FormatKind
+import com.socialdl.src.core.model.MediaContainer
 import com.socialdl.src.core.model.MediaFormat
 import com.socialdl.src.core.model.MediaItem
 import com.socialdl.src.core.model.Platform
@@ -253,6 +254,127 @@ class FormatSelectorTest {
         assertEquals(FormatKind.IMAGE, FormatSelector.requestedKindOrNull(" Image "))
     }
 
+    @Test
+    fun `video height cap picks closest stream at or below target height`() {
+        val v1080 = format("v1080", FormatKind.VIDEO, height = 1080, codec = "av01.0.08M.08")
+        val v480 = format("v480", FormatKind.VIDEO, height = 480, codec = "vp09.00.31.08")
+        val v360 = format("v360", FormatKind.VIDEO, height = 360, codec = "avc1.42001E")
+        val media = item(video = listOf(v1080, v480, v360))
+
+        // Cap at 720p must pick 480p (not 1080p) even though 1080p is closer in raw pixels.
+        val selected = FormatSelector.select(
+            item = media,
+            requestedKind = FormatKind.VIDEO,
+            exactFormatId = "placeholder_video_720",
+            allowExact = false,
+            targetHeight = 720,
+        )
+        assertEquals(v480, selected)
+    }
+
+    @Test
+    fun `video height cap falls back to lowest available above cap when nothing fits at or below`() {
+        val v1080 = format("v1080", FormatKind.VIDEO, height = 1080)
+        val v720 = format("v720", FormatKind.VIDEO, height = 720)
+        val media = item(video = listOf(v1080, v720))
+
+        val selected = FormatSelector.select(
+            item = media,
+            requestedKind = FormatKind.VIDEO,
+            exactFormatId = "placeholder_video_360",
+            allowExact = false,
+            targetHeight = 360,
+        )
+        assertEquals(v720, selected)
+    }
+
+    @Test
+    fun `video container preference breaks codec ties at winning height without downgrading resolution`() {
+        val v1080Av1 = format("v1080_av1", FormatKind.VIDEO, height = 1080, codec = "av01.0.08M.08")
+        val v720Av1 = format("v720_av1", FormatKind.VIDEO, height = 720, codec = "av01.0.08M.08")
+        val v720H264 = format("v720_h264", FormatKind.VIDEO, height = 720, codec = "avc1.64001F")
+        val media = item(video = listOf(v1080Av1, v720Av1, v720H264))
+
+        // 720p + MOV should prefer H.264 (copyable into MOV) over AV1.
+        val movPick = FormatSelector.select(
+            item = media,
+            requestedKind = FormatKind.VIDEO,
+            exactFormatId = "placeholder_video_720",
+            allowExact = false,
+            targetHeight = 720,
+            preferredContainer = MediaContainer.MOV,
+        )
+        assertEquals(v720H264, movPick)
+
+        // 720p + WEBM should prefer AV1 (copyable into WEBM) over H.264.
+        val webmPick = FormatSelector.select(
+            item = media,
+            requestedKind = FormatKind.VIDEO,
+            exactFormatId = "placeholder_video_720",
+            allowExact = false,
+            targetHeight = 720,
+            preferredContainer = MediaContainer.WEBM,
+        )
+        assertEquals(v720Av1, webmPick)
+
+        // Best + MOV must NOT downgrade from 1080p to 720p just to avoid transcoding.
+        val bestMovPick = FormatSelector.select(
+            item = media,
+            requestedKind = FormatKind.VIDEO,
+            exactFormatId = "placeholder_best_video",
+            allowExact = false,
+            preferredContainer = MediaContainer.MOV,
+        )
+        assertEquals(v1080Av1, bestMovPick)
+    }
+
+    @Test
+    fun `video retry excludes refused stream before applying height cap`() {
+        val v1080 = format("v1080", FormatKind.VIDEO, height = 1080, codec = "av01.0.08M.08")
+        val v720Av1 = format("v720_av1", FormatKind.VIDEO, height = 720, codec = "av01.0.08M.08")
+        val v720H264 = format("v720_h264", FormatKind.VIDEO, height = 720, codec = "avc1.64001F")
+        val media = item(video = listOf(v1080, v720Av1, v720H264))
+
+        val selected = FormatSelector.select(
+            item = media,
+            requestedKind = FormatKind.VIDEO,
+            exactFormatId = "placeholder_video_720",
+            allowExact = false,
+            rejectedFormatId = v720Av1.id,
+            rejectedUrl = v720Av1.directUrl,
+            targetHeight = 720,
+        )
+        assertEquals(v720H264, selected)
+    }
+
+    @Test
+    fun `audio bitrate cap picks closest at or below target and prefers copyable codec`() {
+        val a160Opus = format("a160_opus", FormatKind.AUDIO, bitrateKbps = 160, codec = "opus")
+        val a128Opus = format("a128_opus", FormatKind.AUDIO, bitrateKbps = 128, codec = "opus")
+        val a128Aac = format("a128_aac", FormatKind.AUDIO, bitrateKbps = 128, codec = "mp4a.40.2")
+        val a64Opus = format("a64_opus", FormatKind.AUDIO, bitrateKbps = 64, codec = "opus")
+        val media = item(audio = listOf(a160Opus, a128Opus, a128Aac, a64Opus))
+
+        val capped = FormatSelector.select(
+            item = media,
+            requestedKind = FormatKind.AUDIO,
+            exactFormatId = "placeholder_audio_128",
+            allowExact = false,
+            targetBitrateKbps = 128,
+            preferredContainer = MediaContainer.M4A,
+        )
+        assertEquals(a128Aac, capped)
+
+        val fallbackAbove = FormatSelector.select(
+            item = media,
+            requestedKind = FormatKind.AUDIO,
+            exactFormatId = "placeholder_audio_48",
+            allowExact = false,
+            targetBitrateKbps = 48,
+        )
+        assertEquals(a64Opus, fallbackAbove)
+    }
+
     private fun item(
         video: List<MediaFormat> = emptyList(),
         audio: List<MediaFormat> = emptyList(),
@@ -270,11 +392,17 @@ class FormatSelectorTest {
         id: String,
         kind: FormatKind,
         directUrl: String? = "https://cdn.example.com/$id",
+        height: Int? = null,
+        bitrateKbps: Int? = null,
+        codec: String? = null,
     ) = MediaFormat(
         id = id,
         kind = kind,
         container = "MP4",
         label = id,
+        codec = codec,
+        height = height,
+        bitrateKbps = bitrateKbps,
         directUrl = directUrl,
     )
 }

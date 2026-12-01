@@ -9,6 +9,7 @@ import com.socialdl.src.core.common.util.UiMessageBus
 import com.socialdl.src.core.cookies.supportsCookieCapture
 import com.socialdl.src.core.download.DownloadManager
 import com.socialdl.src.core.download.InsufficientStorageException
+import com.socialdl.src.core.model.BatchDownloadEntry
 import com.socialdl.src.core.model.MediaFormat
 import com.socialdl.src.core.model.MediaItem
 import com.socialdl.src.core.model.Platform
@@ -172,7 +173,7 @@ class HomeViewModel @Inject constructor(
         )
     }
 
-    suspend fun startBatchDownload(items: List<Pair<MediaItem, MediaFormat>>): List<String> =
+    suspend fun startBatchDownload(items: List<BatchDownloadEntry>): List<String> =
         // The manager runs the free-space check once over ALL items before any row
         // is written, then enqueues each item with per-item failure isolation.
         downloadManager.enqueueBatchDownload(items)
@@ -222,7 +223,7 @@ class HomeViewModel @Inject constructor(
      * ViewModel-scoped batch enqueue. Reports the ACTUAL enqueued count: a mid-loop
      * failure must not overstate what landed in the queue.
      */
-    fun enqueueBatchDownload(items: List<Pair<MediaItem, MediaFormat>>) {
+    fun enqueueBatchDownload(items: List<BatchDownloadEntry>) {
         viewModelScope.launch {
             try {
                 val taskIds = startBatchDownload(items)

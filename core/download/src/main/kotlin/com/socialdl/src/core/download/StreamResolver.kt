@@ -4,6 +4,7 @@ import com.socialdl.src.core.common.util.Logger
 import com.socialdl.src.core.database.entity.DownloadJobEntity
 import com.socialdl.src.core.model.DownloadStatus
 import com.socialdl.src.core.model.FormatKind
+import com.socialdl.src.core.model.MediaContainer
 import com.socialdl.src.core.model.MediaFormat
 import com.socialdl.src.core.model.MediaItem
 import com.socialdl.src.core.model.MuxStrategy
@@ -190,6 +191,18 @@ class StreamResolver @Inject constructor(
                         return ResolveOutcome.Failed(DownloadError.ExtractionFailed)
                     }
 
+                    val targetHeight = if (job.isPlaceholder && requestedKind == FormatKind.VIDEO) {
+                        MediaFormat.placeholderTargetHeight(job.formatId)
+                    } else {
+                        null
+                    }
+                    val targetBitrateKbps = if (job.isPlaceholder && requestedKind == FormatKind.AUDIO) {
+                        MediaFormat.placeholderTargetBitrateKbps(job.formatId)
+                    } else {
+                        null
+                    }
+                    val preferredContainer = MediaContainer.from(job.container)
+
                     // Refresh the stream within the requested kind only: an audio
                     // placeholder must never become a video download (or vice versa).
                     // Prefer the exact persisted format id (same stream the user
@@ -202,6 +215,9 @@ class StreamResolver @Inject constructor(
                         allowExact = !job.isPlaceholder,
                         rejectedFormatId = rejectedFormatId,
                         rejectedUrl = rejectedUrl,
+                        targetHeight = targetHeight,
+                        targetBitrateKbps = targetBitrateKbps,
+                        preferredContainer = preferredContainer,
                     )
 
                     // Defensive invariant: selection must stay in the requested kind
@@ -340,22 +356,84 @@ internal object FormatSelector {
         allowExact: Boolean,
         rejectedFormatId: String? = null,
         rejectedUrl: String? = null,
+        targetHeight: Int? = null,
+        targetBitrateKbps: Int? = null,
+        preferredContainer: MediaContainer? = null,
     ): MediaFormat? {
         val candidates = formatsOf(item, requestedKind)
+        if (candidates.isEmpty()) return null
+
         if (allowExact && !exactFormatId.isNullOrBlank()) {
             // An explicit pick keeps its exact format; a re-resolution after a CDN
             // rejection only refreshes that format's signed URL.
             candidates.firstOrNull { it.id == exactFormatId }?.let { return it }
         }
-        if (rejectedFormatId == null && rejectedUrl == null) return candidates.firstOrNull()
 
-        // A placeholder's first choice was refused by the CDN. Prefer a different
-        // stream (another codec at the same quality) whose URL has not been rejected,
-        // then any URL-but-the-rejected-one, and only repeat the rejected stream when
-        // the item exposes nothing else.
-        return candidates.firstOrNull { it.id != rejectedFormatId && it.directUrl != rejectedUrl }
-            ?: candidates.firstOrNull { it.directUrl != rejectedUrl }
-            ?: candidates.firstOrNull()
+        // Apply CDN-refusal tiers first so retries avoid repeating a rejected stream
+        // while still honoring resolution/bitrate caps and container preferences.
+        val tier = if (rejectedFormatId == null && rejectedUrl == null) {
+            candidates
+        } else {
+            candidates.filter { it.id != rejectedFormatId && it.directUrl != rejectedUrl }
+                .ifEmpty { candidates.filter { it.directUrl != rejectedUrl } }
+                .ifEmpty { candidates }
+        }
+
+        return when (requestedKind) {
+            FormatKind.VIDEO -> selectVideo(tier, targetHeight, preferredContainer)
+            FormatKind.AUDIO -> selectAudio(tier, targetBitrateKbps, preferredContainer)
+            FormatKind.IMAGE -> tier.firstOrNull()
+        }
+    }
+
+    private fun selectVideo(
+        tier: List<MediaFormat>,
+        targetHeight: Int?,
+        preferredContainer: MediaContainer?,
+    ): MediaFormat? {
+        val atWinningHeight = if (targetHeight != null) {
+            val cappedHeight = tier
+                .mapNotNull { it.height }
+                .filter { it <= targetHeight }
+                .maxOrNull()
+                ?: tier.mapNotNull { it.height }.filter { it > targetHeight }.minOrNull()
+            if (cappedHeight != null) tier.filter { it.height == cappedHeight } else tier
+        } else {
+            val topHeight = tier.firstOrNull()?.height
+            if (topHeight != null) tier.filter { it.height == topHeight } else tier
+        }
+
+        if (preferredContainer != null) {
+            atWinningHeight
+                .firstOrNull { MediaContainer.videoCopyable(preferredContainer, it.codec) }
+                ?.let { return it }
+        }
+        return atWinningHeight.firstOrNull()
+    }
+
+    private fun selectAudio(
+        tier: List<MediaFormat>,
+        targetBitrateKbps: Int?,
+        preferredContainer: MediaContainer?,
+    ): MediaFormat? {
+        val atWinningBitrate = if (targetBitrateKbps != null) {
+            val cappedBitrate = tier
+                .mapNotNull { it.bitrateKbps }
+                .filter { it <= targetBitrateKbps }
+                .maxOrNull()
+                ?: tier.mapNotNull { it.bitrateKbps }.filter { it > targetBitrateKbps }.minOrNull()
+            if (cappedBitrate != null) tier.filter { it.bitrateKbps == cappedBitrate } else tier
+        } else {
+            val topBitrate = tier.firstOrNull()?.bitrateKbps
+            if (topBitrate != null) tier.filter { it.bitrateKbps == topBitrate } else tier
+        }
+
+        if (preferredContainer != null) {
+            atWinningBitrate
+                .firstOrNull { MediaContainer.audioCopyable(preferredContainer, it.codec) }
+                ?.let { return it }
+        }
+        return atWinningBitrate.firstOrNull()
     }
 
     /**

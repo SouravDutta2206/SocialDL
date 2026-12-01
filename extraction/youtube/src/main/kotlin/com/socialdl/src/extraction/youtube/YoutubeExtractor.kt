@@ -416,6 +416,7 @@ class YoutubeExtractor @Inject constructor(
             codec = dto.acodec,
             approxSizeBytes = size.first,
             isSizeEstimated = size.second,
+            bitrateKbps = reportedAbr ?: reportedTbr,
             sampleRate = sampleRate,
             audioChannels = dto.audio_channels,
             directUrl = dto.url,

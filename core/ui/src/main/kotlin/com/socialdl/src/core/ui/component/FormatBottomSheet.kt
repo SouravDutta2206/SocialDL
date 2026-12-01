@@ -52,6 +52,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -87,14 +88,49 @@ fun FormatBottomSheet(
     onConfirmDownload: (selectedFormat: MediaFormat, container: String, title: String, author: String) -> Unit,
     sheetState: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 ) {
-    var selectedTab by remember(item, initialTab) {
-        mutableIntStateOf(if (initialTab == FormatKind.AUDIO) 0 else 1)
+    SocialDLModalBottomSheet(
+        onDismiss = onDismiss,
+        sheetState = sheetState
+    ) {
+        FormatEditorContent(
+            item = item,
+            initialTab = initialTab,
+            onDismiss = onDismiss,
+            onConfirm = onConfirmDownload,
+        )
+    }
+}
+
+/**
+ * Reusable format/metadata editor content used both by [FormatBottomSheet] (Home:
+ * confirm immediately downloads) and [BatchDownloadBottomSheet] (Batch: confirm
+ * saves per-item overrides back to the batch list with an "OK" button).
+ */
+@Composable
+internal fun FormatEditorContent(
+    item: MediaItem,
+    initialTab: FormatKind = FormatKind.VIDEO,
+    initialFormat: MediaFormat? = null,
+    initialContainer: String? = null,
+    initialTitle: String? = null,
+    initialAuthor: String? = null,
+    confirmLabel: String = "Download",
+    confirmIcon: ImageVector = Icons.Default.ArrowDownward,
+    onDismiss: () -> Unit,
+    onConfirm: (selectedFormat: MediaFormat, container: String, title: String, author: String) -> Unit,
+) {
+    val effectiveInitialKind = initialFormat?.kind ?: initialTab
+    var selectedTab by remember(item, effectiveInitialKind) {
+        mutableIntStateOf(if (effectiveInitialKind == FormatKind.AUDIO) 0 else 1)
     }
     val isAudio = selectedTab == 0
 
     val availableFormats = if (isAudio) item.audioFormats else item.videoFormats
-    var selectedFormat by remember(selectedTab, item) {
-        mutableStateOf(availableFormats.firstOrNull() ?: item.imageFormats.firstOrNull())
+    var selectedFormat by remember(selectedTab, item, initialFormat) {
+        val initialMatch = initialFormat
+            ?.takeIf { (it.kind == FormatKind.AUDIO) == isAudio }
+            ?.let { target -> availableFormats.firstOrNull { it.id == target.id } ?: target }
+        mutableStateOf(initialMatch ?: availableFormats.firstOrNull() ?: item.imageFormats.firstOrNull())
     }
 
     // Containers that can be produced for the selected stream. Audio streams offer the
@@ -106,17 +142,21 @@ fun FormatBottomSheet(
             MediaContainer.optionsFor(format).map { it.extension.uppercase() }
         } ?: listOf("Default")
     }
-    var selectedContainer by remember(selectedFormat) {
+    var selectedContainer by remember(selectedFormat, initialContainer) {
+        val preferred = initialContainer
+            ?.uppercase()
+            ?.takeIf { it in containerOptions && selectedFormat?.id == initialFormat?.id }
         // Default to the native container (codec-matched, so a lossless copy) rather
         // than whatever happens to be first in the list.
         mutableStateOf(
-            selectedFormat?.let { MediaContainer.recommendedFor(it).extension.uppercase() }
+            preferred
+                ?: selectedFormat?.let { MediaContainer.recommendedFor(it).extension.uppercase() }
                 ?: containerOptions.first()
         )
     }
 
-    var customTitle by remember(item) { mutableStateOf(item.title) }
-    var customAuthor by remember(item) { mutableStateOf(item.author ?: "") }
+    var customTitle by remember(item, initialTitle) { mutableStateOf(initialTitle ?: item.title) }
+    var customAuthor by remember(item, initialAuthor) { mutableStateOf(initialAuthor ?: item.author ?: "") }
 
     var showFormatSubmenu by remember(item) { mutableStateOf(false) }
 
@@ -124,52 +164,49 @@ fun FormatBottomSheet(
     // dismissing the whole sheet (and losing the selection).
     BackHandler(enabled = showFormatSubmenu) { showFormatSubmenu = false }
 
-    SocialDLModalBottomSheet(
-        onDismiss = onDismiss,
-        sheetState = sheetState
-    ) {
-        AnimatedContent(
-            targetState = showFormatSubmenu,
-            transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(120)) },
-            label = "SheetViewTransition"
-        ) { isSubmenu ->
-            if (isSubmenu) {
-                // FORMAT SUBMENU VIEW
-                FormatSubmenuView(
-                    item = item,
-                    selectedFormat = selectedFormat,
-                    activeKind = if (isAudio) FormatKind.AUDIO else FormatKind.VIDEO,
-                    onSelectFormat = {
-                        selectedFormat = it
-                        showFormatSubmenu = false
-                    },
-                    onBack = { showFormatSubmenu = false }
-                )
-            } else {
-                // MAIN DOWNLOAD VIEW
-                MainDownloadSheetView(
-                    item = item,
-                    customTitle = customTitle,
-                    onTitleChange = { customTitle = it },
-                    customAuthor = customAuthor,
-                    onAuthorChange = { customAuthor = it },
-                    selectedTab = selectedTab,
-                    onTabSelected = { selectedTab = it },
-                    selectedFormat = selectedFormat,
-                    containerOptions = containerOptions,
-                    selectedContainer = selectedContainer,
-                    onContainerSelected = { selectedContainer = it },
-                    onOpenSubmenu = { showFormatSubmenu = true },
-                    onClose = onDismiss,
-                    onDownload = {
-                        selectedFormat?.let { fmt ->
-                            val finalTitle = customTitle.trim().ifEmpty { item.title }
-                            val finalAuthor = customAuthor.trim().ifEmpty { item.author ?: "Unknown" }
-                            onConfirmDownload(fmt, selectedContainer, finalTitle, finalAuthor)
-                        }
+    AnimatedContent(
+        targetState = showFormatSubmenu,
+        transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(120)) },
+        label = "SheetViewTransition"
+    ) { isSubmenu ->
+        if (isSubmenu) {
+            // FORMAT SUBMENU VIEW
+            FormatSubmenuView(
+                item = item,
+                selectedFormat = selectedFormat,
+                activeKind = if (isAudio) FormatKind.AUDIO else FormatKind.VIDEO,
+                onSelectFormat = {
+                    selectedFormat = it
+                    showFormatSubmenu = false
+                },
+                onBack = { showFormatSubmenu = false }
+            )
+        } else {
+            // MAIN DOWNLOAD VIEW
+            MainDownloadSheetView(
+                item = item,
+                customTitle = customTitle,
+                onTitleChange = { customTitle = it },
+                customAuthor = customAuthor,
+                onAuthorChange = { customAuthor = it },
+                selectedTab = selectedTab,
+                onTabSelected = { selectedTab = it },
+                selectedFormat = selectedFormat,
+                containerOptions = containerOptions,
+                selectedContainer = selectedContainer,
+                onContainerSelected = { selectedContainer = it },
+                confirmLabel = confirmLabel,
+                confirmIcon = confirmIcon,
+                onOpenSubmenu = { showFormatSubmenu = true },
+                onClose = onDismiss,
+                onDownload = {
+                    selectedFormat?.let { fmt ->
+                        val finalTitle = customTitle.trim().ifEmpty { item.title }
+                        val finalAuthor = customAuthor.trim().ifEmpty { item.author ?: "Unknown" }
+                        onConfirm(fmt, selectedContainer, finalTitle, finalAuthor)
                     }
-                )
-            }
+                }
+            )
         }
     }
 }
@@ -242,6 +279,8 @@ private fun MainDownloadSheetView(
     containerOptions: List<String>,
     selectedContainer: String,
     onContainerSelected: (String) -> Unit,
+    confirmLabel: String,
+    confirmIcon: ImageVector,
     onOpenSubmenu: () -> Unit,
     onClose: () -> Unit,
     onDownload: () -> Unit
@@ -260,8 +299,8 @@ private fun MainDownloadSheetView(
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 SheetPillButton(
-                    label = "Download",
-                    icon = Icons.Default.ArrowDownward,
+                    label = confirmLabel,
+                    icon = confirmIcon,
                     onClick = onDownload,
                     enabled = selectedFormat != null
                 )

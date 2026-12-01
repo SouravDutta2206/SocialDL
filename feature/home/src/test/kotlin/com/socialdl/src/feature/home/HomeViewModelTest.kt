@@ -9,6 +9,7 @@ import com.socialdl.src.core.download.DownloadJobRepository
 import com.socialdl.src.core.download.DownloadManager
 import com.socialdl.src.core.download.DownloadWorkScheduler
 import com.socialdl.src.core.download.StorageSpaceChecker
+import com.socialdl.src.core.model.BatchDownloadEntry
 import com.socialdl.src.core.model.FormatKind
 import com.socialdl.src.core.model.MediaFormat
 import com.socialdl.src.core.model.MediaItem
@@ -244,7 +245,7 @@ class HomeViewModelTest {
         assertTrue(singleMessage.message.contains("storage", ignoreCase = true))
 
         val batchErr = async(start = CoroutineStart.UNDISPATCHED) { tightVm.messages.first() }
-        tightVm.enqueueBatchDownload(listOf(item to bigFormat))
+        tightVm.enqueueBatchDownload(listOf(BatchDownloadEntry(item, bigFormat)))
         assertTrue(withTimeout(5_000) { batchErr.await() }.isError)
     }
 

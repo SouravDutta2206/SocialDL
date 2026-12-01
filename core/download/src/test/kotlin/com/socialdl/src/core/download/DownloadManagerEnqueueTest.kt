@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.socialdl.src.core.database.SocialDLDatabase
+import com.socialdl.src.core.model.BatchDownloadEntry
 import com.socialdl.src.core.model.FormatKind
 import com.socialdl.src.core.model.MediaFormat
 import com.socialdl.src.core.model.MediaItem
@@ -303,8 +304,8 @@ class DownloadManagerEnqueueTest {
         )
         // Each item fits alone; only their SUM exceeds the available space.
         val items = listOf(
-            mediaItem to SMALL_VIDEO_FORMAT,
-            mediaItem to SMALL_AUDIO_FORMAT,
+            BatchDownloadEntry(mediaItem, SMALL_VIDEO_FORMAT),
+            BatchDownloadEntry(mediaItem, SMALL_AUDIO_FORMAT),
         )
 
         val failure = try {
@@ -331,12 +332,57 @@ class DownloadManagerEnqueueTest {
 
         val singleId = manager.enqueueDownload(mediaItem, SIZED_VIDEO_FORMAT)
         val batchIds = manager.enqueueBatchDownload(
-            listOf(mediaItem to SIZED_AUDIO_FORMAT)
+            listOf(BatchDownloadEntry(mediaItem, SIZED_AUDIO_FORMAT))
         )
 
         assertEquals(1, batchIds.size)
         assertEquals(setOf(singleId, batchIds.single()), rows().map { it.id }.toSet())
         assertEquals(2, scheduler.enqueued.size)
+    }
+
+    @Test
+    fun `batch enqueue preserves blanket container and per-item overrides on placeholders and resolved items`() = runTest {
+        manager.awaitStartupReconciled()
+
+        val placeholderVideo = MediaFormat.placeholderVideo(720)
+        val placeholderAudio = MediaFormat.placeholderAudio(128)
+        val item1 = mediaItem.copy(sourceUrl = "https://www.youtube.com/watch?v=batch1", title = "Orig 1")
+        val item2 = mediaItem.copy(sourceUrl = "https://www.youtube.com/watch?v=batch2", title = "Orig 2")
+        val item3 = mediaItem.copy(sourceUrl = "https://www.youtube.com/watch?v=batch3", title = "Orig 3")
+
+        val ids = manager.enqueueBatchDownload(
+            listOf(
+                // Targeted placeholder with Default (null) container -> stores "" for JIT native adoption
+                BatchDownloadEntry(item1, placeholderVideo, container = null),
+                // Targeted audio placeholder with explicit MP3 container -> stores "MP3"
+                BatchDownloadEntry(item2, placeholderAudio, container = "MP3"),
+                // Custom-edited item with explicit container, title, and author
+                BatchDownloadEntry(
+                    mediaItem = item3,
+                    selectedFormat = VIDEO_FORMAT,
+                    container = "MKV",
+                    customTitle = "Custom Title",
+                    customAuthor = "Custom Author",
+                ),
+            )
+        )
+
+        assertEquals(3, ids.size)
+        val row1 = database.downloadJobDao().getJob(ids[0])!!
+        val row2 = database.downloadJobDao().getJob(ids[1])!!
+        val row3 = database.downloadJobDao().getJob(ids[2])!!
+
+        assertEquals("placeholder_video_720", row1.formatId)
+        assertTrue(row1.isPlaceholder)
+        assertEquals("", row1.container)
+
+        assertEquals("placeholder_audio_128", row2.formatId)
+        assertTrue(row2.isPlaceholder)
+        assertEquals("MP3", row2.container)
+
+        assertEquals("MKV", row3.container)
+        assertEquals("Custom Title", row3.title)
+        assertEquals("Custom Author", row3.author)
     }
 
     @Test

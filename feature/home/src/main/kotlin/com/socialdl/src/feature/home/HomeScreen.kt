@@ -313,13 +313,18 @@ fun HomeScreen(
         if (showBatchSheet && uiState.mediaItems.isNotEmpty()) {
             BatchDownloadBottomSheet(
                 items = uiState.mediaItems,
+                showsFormatPicker = uiState.showsFormatPicker,
+                resolvingItemId = resolvingItemId,
+                onResolveItem = { item, itemKey, onResolved ->
+                    viewModel.resolveItemFormats(item, itemKey, onResolved)
+                },
                 onDismiss = { showBatchSheet = false },
-                onConfirmDownload = { selectedPairs ->
+                onConfirmDownload = { selectedEntries ->
                     showBatchSheet = false
                     requestDownloadPermissions {
                         // ViewModel-scoped so closing the sheet or rotating cannot
                         // cancel the batch; it reports the ACTUAL enqueued count.
-                        viewModel.enqueueBatchDownload(selectedPairs)
+                        viewModel.enqueueBatchDownload(selectedEntries)
                     }
                 }
             )

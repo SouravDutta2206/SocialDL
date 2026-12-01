@@ -56,7 +56,7 @@ fun FormatChips(
             when (chip) {
                 FormatChip.LABEL -> {
                     val label = when {
-                        format.isPlaceholder -> "BEST QUALITY"
+                        format.isPlaceholder -> format.label
                         format.label.contains("(") -> format.label.substringBefore("(")
                         else -> format.label
                     }.trim()

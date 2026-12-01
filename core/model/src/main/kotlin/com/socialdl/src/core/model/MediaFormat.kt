@@ -39,6 +39,9 @@ data class MediaFormat(
     /** Video height in pixels. Typed field so ranking never parses display labels. */
     val height: Int? = null,
 
+    /** Audio bitrate in kbps. Typed field so ranking never parses display labels. */
+    val bitrateKbps: Int? = null,
+
     /** Audio sample rate string: "48kHz", "44.1kHz". Null for video-only. */
     val sampleRate: String? = null,
 
@@ -61,11 +64,16 @@ data class MediaFormat(
     val httpChunkSizeBytes: Long? = null,
 ) {
     val isPlaceholder: Boolean
-        get() = id == PLACEHOLDER_BEST_VIDEO_ID || id == PLACEHOLDER_BEST_AUDIO_ID
+        get() = id == PLACEHOLDER_BEST_VIDEO_ID ||
+            id == PLACEHOLDER_BEST_AUDIO_ID ||
+            id.startsWith(PLACEHOLDER_VIDEO_HEIGHT_PREFIX) ||
+            id.startsWith(PLACEHOLDER_AUDIO_BITRATE_PREFIX)
 
     companion object {
         const val PLACEHOLDER_BEST_VIDEO_ID = "placeholder_best_video"
         const val PLACEHOLDER_BEST_AUDIO_ID = "placeholder_best_audio"
+        const val PLACEHOLDER_VIDEO_HEIGHT_PREFIX = "placeholder_video_"
+        const val PLACEHOLDER_AUDIO_BITRATE_PREFIX = "placeholder_audio_"
 
         val PLACEHOLDER_BEST_VIDEO = MediaFormat(
             id = PLACEHOLDER_BEST_VIDEO_ID,
@@ -86,6 +94,64 @@ data class MediaFormat(
             approxSizeBytes = null,
             isSizeEstimated = false
         )
+
+        /**
+         * Builds a video placeholder for batch JIT resolution.
+         * Null [targetHeight] returns [PLACEHOLDER_BEST_VIDEO]; a positive height
+         * encodes a resolution cap (e.g. `"placeholder_video_720"`).
+         */
+        fun placeholderVideo(targetHeight: Int?): MediaFormat =
+            if (targetHeight == null || targetHeight <= 0) {
+                PLACEHOLDER_BEST_VIDEO
+            } else {
+                MediaFormat(
+                    id = "$PLACEHOLDER_VIDEO_HEIGHT_PREFIX$targetHeight",
+                    kind = FormatKind.VIDEO,
+                    container = "MP4",
+                    label = "~${targetHeight}P",
+                    codec = null,
+                    approxSizeBytes = null,
+                    isSizeEstimated = false,
+                    height = targetHeight,
+                )
+            }
+
+        /**
+         * Builds an audio placeholder for batch JIT resolution.
+         * Null [targetBitrateKbps] returns [PLACEHOLDER_BEST_AUDIO]; a positive bitrate
+         * encodes a bitrate cap (e.g. `"placeholder_audio_128"`).
+         */
+        fun placeholderAudio(targetBitrateKbps: Int?): MediaFormat =
+            if (targetBitrateKbps == null || targetBitrateKbps <= 0) {
+                PLACEHOLDER_BEST_AUDIO
+            } else {
+                MediaFormat(
+                    id = "$PLACEHOLDER_AUDIO_BITRATE_PREFIX$targetBitrateKbps",
+                    kind = FormatKind.AUDIO,
+                    container = "MP3",
+                    label = "~${targetBitrateKbps}kbps",
+                    codec = null,
+                    approxSizeBytes = null,
+                    isSizeEstimated = false,
+                    bitrateKbps = targetBitrateKbps,
+                )
+            }
+
+        /** Extracts the capped target height from a placeholder [formatId], or null for best/non-placeholder. */
+        fun placeholderTargetHeight(formatId: String?): Int? =
+            formatId
+                ?.takeIf { it.startsWith(PLACEHOLDER_VIDEO_HEIGHT_PREFIX) }
+                ?.removePrefix(PLACEHOLDER_VIDEO_HEIGHT_PREFIX)
+                ?.toIntOrNull()
+                ?.takeIf { it > 0 }
+
+        /** Extracts the capped target audio bitrate (kbps) from a placeholder [formatId], or null for best/non-placeholder. */
+        fun placeholderTargetBitrateKbps(formatId: String?): Int? =
+            formatId
+                ?.takeIf { it.startsWith(PLACEHOLDER_AUDIO_BITRATE_PREFIX) }
+                ?.removePrefix(PLACEHOLDER_AUDIO_BITRATE_PREFIX)
+                ?.toIntOrNull()
+                ?.takeIf { it > 0 }
     }
 }
 

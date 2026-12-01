@@ -3,6 +3,7 @@ package com.socialdl.src.core.download
 import android.content.Context
 import com.socialdl.src.core.common.util.Logger
 import com.socialdl.src.core.database.entity.DownloadJobEntity
+import com.socialdl.src.core.model.BatchDownloadEntry
 import com.socialdl.src.core.model.DownloadStatus
 import com.socialdl.src.core.model.MediaFormat
 import com.socialdl.src.core.model.MediaItem
@@ -135,22 +136,24 @@ class DownloadManager @Inject constructor(
      * non-cancellation failure is logged and the remaining items still enqueue,
      * which keeps the returned ids a truthful count.
      */
-    suspend fun enqueueBatchDownload(items: List<Pair<MediaItem, MediaFormat>>): List<String> {
+    suspend fun enqueueBatchDownload(items: List<BatchDownloadEntry>): List<String> {
         startupReconciled.await()
-        checkStorageIfEnabled(items)
+        checkStorageIfEnabled(items.map { it.mediaItem to it.selectedFormat })
 
         val enqueued = mutableListOf<String>()
-        items.forEach { (item, format) ->
+        items.forEach { entry ->
+            val item = entry.mediaItem
+            val format = entry.selectedFormat
             try {
                 enqueued += enqueueSingleInternal(
                     mediaItem = item,
                     selectedFormat = format,
-                    // Playlist placeholders carry a synthetic "MP4" container; passing
-                    // it would lock the worker to MP4 before yt-dlp resolves the real
-                    // format. Let the worker adopt the JIT-resolved native container.
-                    container = format.container.takeUnless { format.isPlaceholder },
-                    customTitle = item.title,
-                    customAuthor = item.author,
+                    // Explicit user/blanket container wins; otherwise playlist placeholders
+                    // pass null so the worker adopts the JIT-resolved native container.
+                    container = entry.container
+                        ?: format.container.takeUnless { format.isPlaceholder },
+                    customTitle = entry.customTitle ?: item.title,
+                    customAuthor = entry.customAuthor ?: item.author,
                     skipStorageCheck = true,
                 )
             } catch (e: CancellationException) {
