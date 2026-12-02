@@ -177,7 +177,7 @@ fun BatchDownloadBottomSheet(
 
                 LazyColumn(
                     modifier = Modifier.fillMaxWidth().weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     items(items = keyedItems, key = { (key, _) -> key }) { (key, item) ->
                         val entry = effectiveEntryFor(item, key)

@@ -259,6 +259,33 @@ fun DownloadsScreen(
     }
 }
 
+private val DOWNLOAD_THUMBNAIL_WIDTH = 128.dp
+private val DOWNLOAD_THUMBNAIL_HEIGHT = 96.dp
+
+@Composable
+private fun DownloadThumbnail(
+    thumbnailUrl: String?,
+    contentDescription: String,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .size(width = DOWNLOAD_THUMBNAIL_WIDTH, height = DOWNLOAD_THUMBNAIL_HEIGHT)
+            .clip(RoundedCornerShape(12.dp))
+            .background(SocialDLBg),
+        contentAlignment = Alignment.Center
+    ) {
+        if (!thumbnailUrl.isNullOrBlank()) {
+            AsyncImage(
+                model = thumbnailUrl,
+                contentDescription = contentDescription,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+    }
+}
+
 @Composable
 private fun ActiveDownloadCard(
     job: DownloadJobEntity,
@@ -272,30 +299,42 @@ private fun ActiveDownloadCard(
         ),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(modifier = Modifier.padding(12.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                DownloadThumbnail(
+                    thumbnailUrl = job.thumbnailUrl,
+                    contentDescription = job.title
+                )
+
+                Spacer(modifier = Modifier.width(12.dp))
+
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = job.title,
                         style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                         color = SocialDLOnSurface,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Spacer(modifier = Modifier.height(2.dp))
+                    Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = "${job.formatLabel} • ${job.status.name}",
                         style = MaterialTheme.typography.labelSmall,
-                        color = SocialDLAccent
+                        color = SocialDLAccent,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
                 // Single "X" action: instant-deletion for any live phase; record
                 // removal for FAILED cards (background job is already dead).
-                IconButton(onClick = onCancel) {
+                IconButton(
+                    onClick = onCancel,
+                    modifier = Modifier.size(40.dp)
+                ) {
                     Icon(
                         imageVector = Icons.Default.Close,
                         contentDescription = if (isFailed) "Remove" else "Cancel",
@@ -398,22 +437,10 @@ private fun CompletedDownloadCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             // Thumbnail
-            Box(
-                modifier = Modifier
-                    .size(width = 80.dp, height = 60.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(SocialDLBg),
-                contentAlignment = Alignment.Center
-            ) {
-                if (!entity.thumbnailUrl.isNullOrBlank()) {
-                    AsyncImage(
-                        model = entity.thumbnailUrl,
-                        contentDescription = entity.title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
-            }
+            DownloadThumbnail(
+                thumbnailUrl = entity.thumbnailUrl,
+                contentDescription = entity.title
+            )
 
             Spacer(modifier = Modifier.width(12.dp))
 
@@ -422,17 +449,22 @@ private fun CompletedDownloadCard(
                     text = entity.title,
                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                     color = SocialDLOnSurface,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = (entity.author ?: entity.platform) + " • " + entity.fileSizeBytes.toHumanReadableSize(),
                     style = MaterialTheme.typography.labelSmall,
-                    color = SocialDLOnSurfaceDim
+                    color = SocialDLOnSurfaceDim,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
-                Spacer(modifier = Modifier.height(4.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Text(
                         text = entity.container.uppercase(Locale.ROOT),
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
@@ -449,30 +481,34 @@ private fun CompletedDownloadCard(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-            }
-
-            // Action Buttons
-            Row {
-                IconButton(onClick = onOpen, modifier = Modifier.size(48.dp)) {
-                    Icon(
-                        imageVector = Icons.Default.PlayArrow,
-                        contentDescription = "Open",
-                        tint = SocialDLOnSurface
-                    )
-                }
-                IconButton(onClick = onShare, modifier = Modifier.size(48.dp)) {
-                    Icon(
-                        imageVector = Icons.Default.Share,
-                        contentDescription = "Share",
-                        tint = SocialDLOnSurfaceDim
-                    )
-                }
-                IconButton(onClick = onDelete, modifier = Modifier.size(48.dp)) {
-                    Icon(
-                        imageVector = Icons.Default.Delete,
-                        contentDescription = "Delete",
-                        tint = SocialDLOnSurfaceDim
-                    )
+                Spacer(modifier = Modifier.height(4.dp))
+                // Action Buttons
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(onClick = onOpen, modifier = Modifier.size(40.dp)) {
+                        Icon(
+                            imageVector = Icons.Default.PlayArrow,
+                            contentDescription = "Open",
+                            tint = SocialDLOnSurface
+                        )
+                    }
+                    IconButton(onClick = onShare, modifier = Modifier.size(40.dp)) {
+                        Icon(
+                            imageVector = Icons.Default.Share,
+                            contentDescription = "Share",
+                            tint = SocialDLOnSurfaceDim
+                        )
+                    }
+                    IconButton(onClick = onDelete, modifier = Modifier.size(40.dp)) {
+                        Icon(
+                            imageVector = Icons.Default.Delete,
+                            contentDescription = "Delete",
+                            tint = SocialDLOnSurfaceDim
+                        )
+                    }
                 }
             }
         }

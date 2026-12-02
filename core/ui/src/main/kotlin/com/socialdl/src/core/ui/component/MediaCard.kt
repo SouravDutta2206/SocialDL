@@ -61,7 +61,7 @@ fun MediaCard(
     Card(
         modifier = modifier
             .fillMaxWidth()
-            .height(200.dp)
+            .height(260.dp)
             .clip(RoundedCornerShape(24.dp))
             // While resolving, the card must not open a second sheet (double-tap).
             .clickable(enabled = !isResolving, onClick = onCardClick),

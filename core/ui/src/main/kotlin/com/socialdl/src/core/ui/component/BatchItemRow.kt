@@ -6,9 +6,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Audiotrack
@@ -50,6 +53,9 @@ private val PLACEHOLDER_CONTAINER_CHIPS = listOf(FormatChip.LABEL, FormatChip.CO
 private val RESOLVED_CHIPS = listOf(FormatChip.SIZE, FormatChip.LABEL, FormatChip.CODEC)
 private val RESOLVED_CONTAINER_CHIPS = listOf(FormatChip.SIZE, FormatChip.LABEL, FormatChip.CONTAINER, FormatChip.CODEC)
 
+private val BATCH_THUMBNAIL_WIDTH = 116.dp
+private val BATCH_THUMBNAIL_HEIGHT = 84.dp
+
 @Composable
 internal fun BatchItemRow(
     item: MediaItem,
@@ -71,9 +77,10 @@ internal fun BatchItemRow(
         color = if (isSelected) SocialDLSurfaceContainerHigh else SocialDLSurfaceContainerLow,
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 2.dp, top = 8.dp, end = 10.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Checkbox(
                 checked = isSelected,
@@ -87,8 +94,8 @@ internal fun BatchItemRow(
 
             Box(
                 modifier = Modifier
-                    .size(width = 72.dp, height = 44.dp)
-                    .clip(RoundedCornerShape(8.dp))
+                    .size(width = BATCH_THUMBNAIL_WIDTH, height = BATCH_THUMBNAIL_HEIGHT)
+                    .clip(RoundedCornerShape(10.dp))
                     .background(Color.Black.copy(alpha = 0.4f)),
             ) {
                 if (!item.thumbnailUrl.isNullOrEmpty()) {
@@ -103,7 +110,7 @@ internal fun BatchItemRow(
                     Surface(
                         shape = RoundedCornerShape(4.dp),
                         color = Color.Black.copy(alpha = 0.75f),
-                        modifier = Modifier.align(Alignment.BottomEnd).padding(2.dp),
+                        modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp),
                     ) {
                         Text(
                             text = duration.toTimeString(),
@@ -115,60 +122,77 @@ internal fun BatchItemRow(
                 }
             }
 
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    text = displayTitle,
-                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold, fontSize = 13.sp),
-                    color = SocialDLOnSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                preset?.let { fmt ->
-                    val hasExplicit = !explicitContainer.isNullOrBlank()
-                    FormatChips(
-                        format = if (hasExplicit) fmt.copy(container = explicitContainer!!.uppercase()) else fmt,
-                        chips = when {
-                            fmt.isPlaceholder && hasExplicit -> PLACEHOLDER_CONTAINER_CHIPS
-                            fmt.isPlaceholder -> PLACEHOLDER_CHIPS
-                            hasExplicit -> RESOLVED_CONTAINER_CHIPS
-                            else -> RESOLVED_CHIPS
-                        },
+            Spacer(modifier = Modifier.width(12.dp))
+
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = BATCH_THUMBNAIL_HEIGHT),
+                verticalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text(
+                        text = displayTitle,
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold, fontSize = 13.sp),
+                        color = SocialDLOnSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                     )
+                    preset?.let { fmt ->
+                        val hasExplicit = !explicitContainer.isNullOrBlank()
+                        FormatChips(
+                            format = if (hasExplicit) fmt.copy(container = explicitContainer!!.uppercase()) else fmt,
+                            chips = when {
+                                fmt.isPlaceholder && hasExplicit -> PLACEHOLDER_CONTAINER_CHIPS
+                                fmt.isPlaceholder -> PLACEHOLDER_CHIPS
+                                hasExplicit -> RESOLVED_CONTAINER_CHIPS
+                                else -> RESOLVED_CHIPS
+                            },
+                        )
+                    }
                 }
-            }
 
-            val endPad = if (onShareClick != null) 0.dp else 4.dp
-            if (isResolving) {
-                MiniSpinner(modifier = Modifier.padding(end = endPad))
-            } else {
-                Icon(
-                    imageVector = when (preset?.kind) {
-                        FormatKind.VIDEO -> Icons.Default.Videocam
-                        FormatKind.AUDIO -> Icons.Default.Audiotrack
-                        FormatKind.IMAGE -> Icons.Default.Image
-                        null -> when {
-                            item.videoFormats.isNotEmpty() -> Icons.Default.Videocam
-                            item.imageFormats.isNotEmpty() -> Icons.Default.Image
-                            else -> Icons.Default.Audiotrack
-                        }
-                    },
-                    contentDescription = null,
-                    tint = SocialDLOnSurfaceVariant,
-                    modifier = Modifier.padding(end = endPad).size(20.dp),
-                )
-            }
-
-            if (onShareClick != null) {
-                IconButton(onClick = onShareClick, modifier = Modifier.size(36.dp)) {
-                    if (isSharing) {
-                        MiniSpinner(progress = shareProgressProvider()?.let { p -> { p.coerceIn(0f, 1f) } })
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (isResolving) {
+                        MiniSpinner()
                     } else {
                         Icon(
-                            imageVector = Icons.Default.Share,
-                            contentDescription = "Share media",
+                            imageVector = when (preset?.kind) {
+                                FormatKind.VIDEO -> Icons.Default.Videocam
+                                FormatKind.AUDIO -> Icons.Default.Audiotrack
+                                FormatKind.IMAGE -> Icons.Default.Image
+                                null -> when {
+                                    item.videoFormats.isNotEmpty() -> Icons.Default.Videocam
+                                    item.imageFormats.isNotEmpty() -> Icons.Default.Image
+                                    else -> Icons.Default.Audiotrack
+                                }
+                            },
+                            contentDescription = null,
                             tint = SocialDLOnSurfaceVariant,
                             modifier = Modifier.size(20.dp),
                         )
+                    }
+
+                    if (onShareClick != null) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        IconButton(onClick = onShareClick, modifier = Modifier.size(32.dp)) {
+                            if (isSharing) {
+                                MiniSpinner(progress = shareProgressProvider()?.let { p -> { p.coerceIn(0f, 1f) } })
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Default.Share,
+                                    contentDescription = "Share media",
+                                    tint = SocialDLOnSurfaceVariant,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
                     }
                 }
             }

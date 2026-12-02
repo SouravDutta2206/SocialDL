@@ -1,14 +1,14 @@
 package com.socialdl.src.core.ui.component
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
@@ -41,16 +41,17 @@ enum class FormatChip {
  * Defined exactly once (R-B.2) so chip markup cannot drift between
  * [FormatBottomSheet]/[FormatItemRow]/[BatchDownloadBottomSheet].
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun FormatChips(
     format: MediaFormat,
     modifier: Modifier = Modifier,
     chips: List<FormatChip> = listOf(FormatChip.CONTAINER, FormatChip.CODEC, FormatChip.SIZE)
 ) {
-    Row(
+    FlowRow(
         modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         chips.forEach { chip ->
             when (chip) {
