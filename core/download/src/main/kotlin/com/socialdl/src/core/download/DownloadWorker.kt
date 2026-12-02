@@ -14,7 +14,6 @@ import com.socialdl.src.core.model.DownloadStatus
 import com.socialdl.src.core.model.FormatKind
 import com.socialdl.src.core.model.MediaContainer
 import com.socialdl.src.core.model.MuxStrategy
-import com.socialdl.src.core.settings.DEFAULT_MAX_CONCURRENT_FRAGMENTS
 import com.socialdl.src.core.settings.SettingsRepository
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
@@ -22,7 +21,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
@@ -402,7 +400,7 @@ class DownloadWorker @AssistedInject constructor(
         scratchDir: File,
         callCanceller: DownloadCallCanceller,
     ): Boolean {
-        val maxConcurrentFragments = readMaxConcurrentFragments(job.id)
+        val maxConcurrentFragments = settingsRepository.readAppSettingsSafe(tag).maxConcurrentFragments
         val finalFile = if (resolved.requiresMuxing) {
             // Fail before fetching hundreds of MB if the mux step can never run.
             if (!ffmpegProcessExecutor.isAvailable()) {
@@ -497,20 +495,6 @@ class DownloadWorker @AssistedInject constructor(
             // the exporter writes Room directly, so no progress tick follows.
             maybeRefreshForeground(job.id)
         }
-    }
-
-    /**
-     * Fragment concurrency for this download. The setting is advisory: a failed
-     * read must never fail the download itself, so anything but cancellation
-     * falls back to the default.
-     */
-    private suspend fun readMaxConcurrentFragments(jobId: String): Int = try {
-        settingsRepository.appSettings.first().maxConcurrentFragments
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        Logger.w(tag, "[$jobId] Failed to read maxConcurrentFragments; using default", e)
-        DEFAULT_MAX_CONCURRENT_FRAGMENTS
     }
 
     /**

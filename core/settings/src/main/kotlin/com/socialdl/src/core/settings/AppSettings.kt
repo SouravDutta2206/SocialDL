@@ -32,6 +32,7 @@ data class AppSettings(
     val maxConcurrentFragments: Int = DEFAULT_MAX_CONCURRENT_FRAGMENTS,
     val maxConcurrentDownloads: Int = DEFAULT_MAX_CONCURRENT_DOWNLOADS,
     val forceH264Transcode: Boolean = false,
+    val saveQuickSharedMedia: Boolean = false,
     // Cookies
     val useCookies: Boolean = true,
     val disabledCookiePlatforms: Set<Platform> = emptySet(),

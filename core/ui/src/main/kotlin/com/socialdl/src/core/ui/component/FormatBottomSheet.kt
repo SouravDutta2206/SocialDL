@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
@@ -184,7 +183,6 @@ internal fun FormatEditorContent(
         } else {
             // MAIN DOWNLOAD VIEW
             MainDownloadSheetView(
-                item = item,
                 customTitle = customTitle,
                 onTitleChange = { customTitle = it },
                 customAuthor = customAuthor,
@@ -268,7 +266,6 @@ private fun EditableMetadataField(
 
 @Composable
 private fun MainDownloadSheetView(
-    item: MediaItem,
     customTitle: String,
     onTitleChange: (String) -> Unit,
     customAuthor: String,

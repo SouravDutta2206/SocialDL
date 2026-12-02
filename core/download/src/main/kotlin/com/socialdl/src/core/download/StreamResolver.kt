@@ -6,13 +6,12 @@ import com.socialdl.src.core.model.DownloadStatus
 import com.socialdl.src.core.model.FormatKind
 import com.socialdl.src.core.model.MediaContainer
 import com.socialdl.src.core.model.MediaFormat
+import com.socialdl.src.core.model.MediaFormatSelector
 import com.socialdl.src.core.model.MediaItem
 import com.socialdl.src.core.model.MuxStrategy
 import com.socialdl.src.core.settings.SettingsRepository
 import com.socialdl.src.extraction.api.ExtractionResult
 import com.socialdl.src.extraction.api.ExtractorRegistry
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.flow.first
 import javax.inject.Inject
 
 /** Effective stream configuration after optional JIT resolution of a placeholder format. */
@@ -136,14 +135,7 @@ class StreamResolver @Inject constructor(
         var effectiveFormatLabel = job.formatLabel
         var effectiveFormatId = job.formatId
         var resolvedViaExtraction = false
-        val forceH264 = try {
-            settingsRepository.forceH264Transcode.first()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            // A settings read failure must not fail the download; default off.
-            false
-        }
+        val forceH264 = settingsRepository.readAppSettingsSafe(tag).forceH264Transcode
 
         // Resolve when the job is a placeholder, its signed URL expired or was
         // refused, or a legacy row has no container to derive an extension/MIME from.
@@ -267,6 +259,7 @@ class StreamResolver @Inject constructor(
                             audioFormats = resolvedItem.audioFormats,
                             pairedAudioFormatId = resolvedFormat.pairedAudioFormatId,
                             rejectedAudioUrl = rejectedAudioUrl,
+                            preferredContainer = MediaContainer.from(effectiveContainer),
                         )
                         effectiveAudioDirectUrl = pairedAudio?.directUrl
                         effectiveAudioChunkSize = pairedAudio?.httpChunkSizeBytes ?: 0L
@@ -379,61 +372,13 @@ internal object FormatSelector {
                 .ifEmpty { candidates }
         }
 
-        return when (requestedKind) {
-            FormatKind.VIDEO -> selectVideo(tier, targetHeight, preferredContainer)
-            FormatKind.AUDIO -> selectAudio(tier, targetBitrateKbps, preferredContainer)
-            FormatKind.IMAGE -> tier.firstOrNull()
-        }
-    }
-
-    private fun selectVideo(
-        tier: List<MediaFormat>,
-        targetHeight: Int?,
-        preferredContainer: MediaContainer?,
-    ): MediaFormat? {
-        val atWinningHeight = if (targetHeight != null) {
-            val cappedHeight = tier
-                .mapNotNull { it.height }
-                .filter { it <= targetHeight }
-                .maxOrNull()
-                ?: tier.mapNotNull { it.height }.filter { it > targetHeight }.minOrNull()
-            if (cappedHeight != null) tier.filter { it.height == cappedHeight } else tier
-        } else {
-            val topHeight = tier.firstOrNull()?.height
-            if (topHeight != null) tier.filter { it.height == topHeight } else tier
-        }
-
-        if (preferredContainer != null) {
-            atWinningHeight
-                .firstOrNull { MediaContainer.videoCopyable(preferredContainer, it.codec) }
-                ?.let { return it }
-        }
-        return atWinningHeight.firstOrNull()
-    }
-
-    private fun selectAudio(
-        tier: List<MediaFormat>,
-        targetBitrateKbps: Int?,
-        preferredContainer: MediaContainer?,
-    ): MediaFormat? {
-        val atWinningBitrate = if (targetBitrateKbps != null) {
-            val cappedBitrate = tier
-                .mapNotNull { it.bitrateKbps }
-                .filter { it <= targetBitrateKbps }
-                .maxOrNull()
-                ?: tier.mapNotNull { it.bitrateKbps }.filter { it > targetBitrateKbps }.minOrNull()
-            if (cappedBitrate != null) tier.filter { it.bitrateKbps == cappedBitrate } else tier
-        } else {
-            val topBitrate = tier.firstOrNull()?.bitrateKbps
-            if (topBitrate != null) tier.filter { it.bitrateKbps == topBitrate } else tier
-        }
-
-        if (preferredContainer != null) {
-            atWinningBitrate
-                .firstOrNull { MediaContainer.audioCopyable(preferredContainer, it.codec) }
-                ?.let { return it }
-        }
-        return atWinningBitrate.firstOrNull()
+        return MediaFormatSelector.selectFromCandidates(
+            candidates = tier,
+            kind = requestedKind,
+            targetHeight = targetHeight,
+            targetBitrateKbps = targetBitrateKbps,
+            preferredContainer = preferredContainer,
+        )
     }
 
     /**

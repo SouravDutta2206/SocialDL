@@ -10,10 +10,6 @@ import kotlinx.coroutines.flow.Flow
 interface SettingsRepository {
     val appSettings: Flow<AppSettings>
 
-    val maxConcurrentDownloads: Flow<Int>
-    val wifiOnlyDownloads: Flow<Boolean>
-    val forceH264Transcode: Flow<Boolean>
-
     /**
      * True once the app has shown its first-launch permission prompt
      * (`POST_NOTIFICATIONS` on API 33+, `WRITE_EXTERNAL_STORAGE` on API <= 28).
@@ -33,6 +29,7 @@ interface SettingsRepository {
     suspend fun setCheckAvailableStorage(enabled: Boolean)
     suspend fun setTrimFilenames(enabled: Boolean)
     suspend fun setMaxConcurrentFragments(max: Int)
+    suspend fun setSaveQuickSharedMedia(enabled: Boolean)
     suspend fun setUseCookies(enabled: Boolean)
     suspend fun setPlatformCookieEnabled(platform: Platform, enabled: Boolean)
 }

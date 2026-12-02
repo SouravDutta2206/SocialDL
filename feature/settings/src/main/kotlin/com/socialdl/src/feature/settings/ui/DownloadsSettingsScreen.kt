@@ -70,5 +70,17 @@ fun DownloadsSettingsScreen(
                 )
             }
         }
+
+        item {
+            SettingsSectionLabel(text = "Quick load")
+            SettingsGroupCard {
+                SettingsToggleRow(
+                    title = "Save quick-shared media",
+                    description = "Save a copy to your downloads folder when sharing from Quick Load. When off, shared files use temporary cache only.",
+                    checked = settings.saveQuickSharedMedia,
+                    onCheckedChange = viewModel::setSaveQuickSharedMedia
+                )
+            }
+        }
     }
 }

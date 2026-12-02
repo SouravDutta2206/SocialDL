@@ -43,6 +43,7 @@ dependencies {
     implementation(project(":core:settings"))
     implementation(project(":extraction:api"))
 
+    implementation(libs.androidx.core.ktx)
     implementation(libs.workmanager.runtime.ktx)
     implementation(libs.workmanager.hilt)
     implementation(libs.okhttp)

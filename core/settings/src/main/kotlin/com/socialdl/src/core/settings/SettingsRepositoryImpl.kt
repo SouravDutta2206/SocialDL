@@ -45,6 +45,7 @@ class SettingsRepositoryImpl @Inject constructor(
         val CHECK_AVAILABLE_STORAGE = booleanPreferencesKey("check_available_storage")
         val TRIM_FILENAMES = booleanPreferencesKey("trim_filenames")
         val MAX_CONCURRENT_FRAGMENTS = intPreferencesKey("max_concurrent_fragments")
+        val SAVE_QUICK_SHARED_MEDIA = booleanPreferencesKey("save_quick_shared_media")
         val USE_COOKIES = booleanPreferencesKey("use_cookies")
         val DISABLED_COOKIE_PLATFORMS = stringSetPreferencesKey("disabled_cookie_platforms")
     }
@@ -96,19 +97,11 @@ class SettingsRepositoryImpl @Inject constructor(
             maxConcurrentFragments = clampConcurrentFragments(prefs[Keys.MAX_CONCURRENT_FRAGMENTS]),
             maxConcurrentDownloads = clampConcurrentDownloads(prefs[Keys.MAX_CONCURRENT_DOWNLOADS]),
             forceH264Transcode = prefs[Keys.FORCE_H264_TRANSCODE] ?: false,
+            saveQuickSharedMedia = prefs[Keys.SAVE_QUICK_SHARED_MEDIA] ?: false,
             useCookies = prefs[Keys.USE_COOKIES] ?: true,
             disabledCookiePlatforms = parseDisabledCookiePlatforms(prefs[Keys.DISABLED_COOKIE_PLATFORMS]),
         )
     }.distinctUntilChanged()
-
-    override val maxConcurrentDownloads: Flow<Int> =
-        preference(Keys.MAX_CONCURRENT_DOWNLOADS, ::clampConcurrentDownloads)
-
-    override val wifiOnlyDownloads: Flow<Boolean> =
-        preference(Keys.WIFI_ONLY_DOWNLOADS) { it ?: false }
-
-    override val forceH264Transcode: Flow<Boolean> =
-        preference(Keys.FORCE_H264_TRANSCODE) { it ?: false }
 
     override val startupPermissionsRequested: Flow<Boolean> =
         preference(Keys.STARTUP_PERMISSIONS_REQUESTED) { it ?: false }
@@ -151,6 +144,10 @@ class SettingsRepositoryImpl @Inject constructor(
 
     override suspend fun setMaxConcurrentFragments(max: Int) {
         writePreference(Keys.MAX_CONCURRENT_FRAGMENTS, clampConcurrentFragments(max))
+    }
+
+    override suspend fun setSaveQuickSharedMedia(enabled: Boolean) {
+        writePreference(Keys.SAVE_QUICK_SHARED_MEDIA, enabled)
     }
 
     override suspend fun setUseCookies(enabled: Boolean) {

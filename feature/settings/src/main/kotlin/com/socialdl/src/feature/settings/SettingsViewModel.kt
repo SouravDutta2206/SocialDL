@@ -139,6 +139,12 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    fun setSaveQuickSharedMedia(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.setSaveQuickSharedMedia(enabled)
+        }
+    }
+
     // ---- Cookies ----
 
     fun setUseCookies(enabled: Boolean) {

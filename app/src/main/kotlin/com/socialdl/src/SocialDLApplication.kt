@@ -35,6 +35,9 @@ class SocialDLApplication : Application(), Configuration.Provider {
     @Inject
     lateinit var downloadManager: com.socialdl.src.core.download.DownloadManager
 
+    @Inject
+    lateinit var quickShareCache: dagger.Lazy<com.socialdl.src.core.download.QuickShareCache>
+
     override val workManagerConfiguration: Configuration by lazy {
         Configuration.Builder()
             .setWorkerFactory(workerFactory)
@@ -59,6 +62,9 @@ class SocialDLApplication : Application(), Configuration.Provider {
         notificationManager.ensureChannel()
 
         cleanupLegacyInstaloaderSessionArtifacts()
+        startupScope.launch {
+            quickShareCache.get().cleanupOnStartup()
+        }
     }
 
     /**

@@ -139,17 +139,16 @@ data class MediaFormat(
 
         /** Extracts the capped target height from a placeholder [formatId], or null for best/non-placeholder. */
         fun placeholderTargetHeight(formatId: String?): Int? =
-            formatId
-                ?.takeIf { it.startsWith(PLACEHOLDER_VIDEO_HEIGHT_PREFIX) }
-                ?.removePrefix(PLACEHOLDER_VIDEO_HEIGHT_PREFIX)
-                ?.toIntOrNull()
-                ?.takeIf { it > 0 }
+            parsePositiveSuffix(formatId, PLACEHOLDER_VIDEO_HEIGHT_PREFIX)
 
         /** Extracts the capped target audio bitrate (kbps) from a placeholder [formatId], or null for best/non-placeholder. */
         fun placeholderTargetBitrateKbps(formatId: String?): Int? =
+            parsePositiveSuffix(formatId, PLACEHOLDER_AUDIO_BITRATE_PREFIX)
+
+        private fun parsePositiveSuffix(formatId: String?, prefix: String): Int? =
             formatId
-                ?.takeIf { it.startsWith(PLACEHOLDER_AUDIO_BITRATE_PREFIX) }
-                ?.removePrefix(PLACEHOLDER_AUDIO_BITRATE_PREFIX)
+                ?.takeIf { it.startsWith(prefix) }
+                ?.removePrefix(prefix)
                 ?.toIntOrNull()
                 ?.takeIf { it > 0 }
     }

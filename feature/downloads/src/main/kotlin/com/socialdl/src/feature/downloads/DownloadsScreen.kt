@@ -1,6 +1,5 @@
 package com.socialdl.src.feature.downloads
 
-import android.content.ClipData
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
@@ -53,6 +52,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.socialdl.src.core.common.util.Logger
+import com.socialdl.src.core.common.util.buildMediaShareChooserIntent
 import com.socialdl.src.core.common.util.toHumanReadableSize
 import com.socialdl.src.core.database.entity.DownloadHistoryEntity
 import com.socialdl.src.core.database.entity.DownloadJobEntity
@@ -226,20 +226,14 @@ fun DownloadsScreen(
                                     try {
                                         val mimeType = history.resolvedMimeType()
                                         val mediaUri = Uri.parse(history.localUri)
-                                        val intent = Intent(Intent.ACTION_SEND).apply {
-                                            type = mimeType
-                                            putExtra(Intent.EXTRA_STREAM, mediaUri)
-                                            // ACTION_SEND receivers need an explicit
-                                            // ClipData grant; otherwise Gmail/photos apps
-                                            // get SecurityException on the stream URI.
-                                            clipData = ClipData.newRawUri(history.title, mediaUri)
-                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                        }
-                                        context.startActivity(Intent.createChooser(intent, "Share Media").apply {
-                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                        })
+                                        context.startActivity(
+                                            buildMediaShareChooserIntent(
+                                                uri = mediaUri,
+                                                mimeType = mimeType,
+                                                title = history.title,
+                                                newTask = true,
+                                            )
+                                        )
                                     } catch (e: Exception) {
                                         Logger.e("DownloadsScreen", "Failed to share media", e)
                                         toastMessage = ToastMessage(

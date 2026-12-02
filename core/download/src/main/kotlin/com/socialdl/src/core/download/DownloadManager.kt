@@ -5,9 +5,9 @@ import com.socialdl.src.core.common.util.Logger
 import com.socialdl.src.core.database.entity.DownloadJobEntity
 import com.socialdl.src.core.model.BatchDownloadEntry
 import com.socialdl.src.core.model.DownloadStatus
+import com.socialdl.src.core.model.MediaContainer
 import com.socialdl.src.core.model.MediaFormat
 import com.socialdl.src.core.model.MediaItem
-import com.socialdl.src.core.settings.AppSettings
 import com.socialdl.src.core.settings.SettingsRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
@@ -18,7 +18,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -120,12 +119,19 @@ class DownloadManager @Inject constructor(
         customAuthor: String? = null,
     ): String {
         startupReconciled.await()
+        val settings = settingsRepository.readAppSettingsSafe(tag)
+        checkStorageIfEnabled(
+            items = listOf(mediaItem to selectedFormat),
+            checkAvailableStorage = settings.checkAvailableStorage,
+        )
         return enqueueSingleInternal(
             mediaItem = mediaItem,
             selectedFormat = selectedFormat,
             container = container,
             customTitle = customTitle,
             customAuthor = customAuthor,
+            forceH264 = settings.forceH264Transcode,
+            wifiOnly = settings.wifiOnlyDownloads,
         )
     }
 
@@ -138,7 +144,11 @@ class DownloadManager @Inject constructor(
      */
     suspend fun enqueueBatchDownload(items: List<BatchDownloadEntry>): List<String> {
         startupReconciled.await()
-        checkStorageIfEnabled(items.map { it.mediaItem to it.selectedFormat })
+        val settings = settingsRepository.readAppSettingsSafe(tag)
+        checkStorageIfEnabled(
+            items = items.map { it.mediaItem to it.selectedFormat },
+            checkAvailableStorage = settings.checkAvailableStorage,
+        )
 
         val enqueued = mutableListOf<String>()
         items.forEach { entry ->
@@ -148,13 +158,11 @@ class DownloadManager @Inject constructor(
                 enqueued += enqueueSingleInternal(
                     mediaItem = item,
                     selectedFormat = format,
-                    // Explicit user/blanket container wins; otherwise playlist placeholders
-                    // pass null so the worker adopts the JIT-resolved native container.
-                    container = entry.container
-                        ?: format.container.takeUnless { format.isPlaceholder },
+                    container = entry.container,
                     customTitle = entry.customTitle ?: item.title,
                     customAuthor = entry.customAuthor ?: item.author,
-                    skipStorageCheck = true,
+                    forceH264 = settings.forceH264Transcode,
+                    wifiOnly = settings.wifiOnlyDownloads,
                 )
             } catch (e: CancellationException) {
                 // The batch scope is going away; stop enqueuing instead of logging
@@ -173,14 +181,9 @@ class DownloadManager @Inject constructor(
         container: String?,
         customTitle: String?,
         customAuthor: String?,
-        skipStorageCheck: Boolean = false,
+        forceH264: Boolean,
+        wifiOnly: Boolean,
     ): String {
-        // The storage check must run before the Room insert and the WorkManager
-        // enqueue below, so a rejection leaves no row and no scheduled work.
-        if (!skipStorageCheck) {
-            checkStorageIfEnabled(listOf(mediaItem to selectedFormat))
-        }
-
         val jobId = UUID.randomUUID().toString()
 
         // Output container policy:
@@ -194,7 +197,7 @@ class DownloadManager @Inject constructor(
         val plan = resolveOutputPlan(
             format = selectedFormat,
             requestedContainer = container,
-            forceH264Setting = settingsRepository.forceH264Transcode.first(),
+            forceH264Setting = forceH264,
             preserveBlankForPlaceholder = true,
         )
         val finalContainer = plan.container
@@ -205,7 +208,11 @@ class DownloadManager @Inject constructor(
         // If format requires muxing, resolve paired audio stream upfront
         // (non-placeholder path; placeholders re-resolve in the worker via JIT).
         val pairedAudio = if (selectedFormat.requiresMuxing) {
-            selectPairedAudio(mediaItem.audioFormats, selectedFormat.pairedAudioFormatId)
+            selectPairedAudio(
+                audioFormats = mediaItem.audioFormats,
+                pairedAudioFormatId = selectedFormat.pairedAudioFormatId,
+                preferredContainer = MediaContainer.from(finalContainer),
+            )
         } else {
             null
         }
@@ -243,10 +250,6 @@ class DownloadManager @Inject constructor(
             createdAt = System.currentTimeMillis(),
             updatedAt = System.currentTimeMillis()
         )
-
-        // Wi-Fi-only is evaluated at enqueue time and encoded as a WorkManager
-        // constraint, so the OS will not start the job on metered data.
-        val wifiOnly = settingsRepository.wifiOnlyDownloads.first()
 
         return enqueueMutex.withLock {
             // The transaction is authoritative: it also performs the destructive
@@ -307,18 +310,11 @@ class DownloadManager @Inject constructor(
      * before creating any Room row or WorkRequest so a rejection leaves nothing
      * behind. An empty batch or an all-unknown size estimate never blocks.
      */
-    private suspend fun checkStorageIfEnabled(items: List<Pair<MediaItem, MediaFormat>>) {
-        if (items.isEmpty()) return
-        val checkEnabled = try {
-            settingsRepository.appSettings.first().checkAvailableStorage
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            // A settings read failure must not fail the download; use the default.
-            Logger.w(tag, "Failed to read storage-check setting; using the default", e)
-            AppSettings().checkAvailableStorage
-        }
-        if (!checkEnabled) return
+    private suspend fun checkStorageIfEnabled(
+        items: List<Pair<MediaItem, MediaFormat>>,
+        checkAvailableStorage: Boolean,
+    ) {
+        if (items.isEmpty() || !checkAvailableStorage) return
         storageSpaceChecker.ensureAvailableSpace(items)
     }
 

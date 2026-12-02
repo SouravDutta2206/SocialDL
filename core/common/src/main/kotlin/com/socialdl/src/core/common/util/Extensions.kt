@@ -3,6 +3,8 @@ package com.socialdl.src.core.common.util
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import java.util.Locale
 
 /**
@@ -77,4 +79,22 @@ fun readClipboardText(context: Context): String? {
     } catch (_: Exception) {
         null
     }
+}
+
+/** Builds an `ACTION_SEND` chooser [Intent] with `ClipData.newRawUri` + read URI grants. */
+fun buildMediaShareChooserIntent(
+    uri: Uri,
+    mimeType: String,
+    title: String,
+    newTask: Boolean = false,
+    chooserTitle: String = "Share Media",
+): Intent {
+    val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or if (newTask) Intent.FLAG_ACTIVITY_NEW_TASK else 0
+    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+        type = mimeType
+        putExtra(Intent.EXTRA_STREAM, uri)
+        clipData = ClipData.newRawUri(title, uri)
+        addFlags(flags)
+    }
+    return Intent.createChooser(shareIntent, chooserTitle).addFlags(flags)
 }

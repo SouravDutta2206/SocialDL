@@ -101,7 +101,6 @@ class MediaStoreExporter @Inject constructor(
         val isAudio = kind == FormatKind.AUDIO
         val isImage = kind == FormatKind.IMAGE
         val ext = container.lowercase(Locale.ROOT)
-        val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
         // Carousel slides all carry the post caption as their title and finish
         // exporting within the same second. A title+timestamp name therefore made
         // every slide insert the SAME DISPLAY_NAME + RELATIVE_PATH; MediaProvider
@@ -114,7 +113,6 @@ class MediaStoreExporter @Inject constructor(
             title = title,
             ext = ext,
             carouselIndex = carouselIndex,
-            timestamp = timestamp,
             trimFilenames = trimFilenames,
         )
 
@@ -350,6 +348,10 @@ class MediaStoreExporter @Inject constructor(
 /** Maximum total file-name length when filename trimming is enabled. */
 internal const val MAX_TRIMMED_FILENAME_LENGTH: Int = 40
 
+/** Formats the current timestamp used in export file names. */
+internal fun currentExportTimestamp(): String =
+    SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+
 /**
  * Builds the DISPLAY_NAME/document name for an export.
  *
@@ -366,7 +368,7 @@ internal fun buildExportFileName(
     title: String,
     ext: String,
     carouselIndex: Int?,
-    timestamp: String,
+    timestamp: String = currentExportTimestamp(),
     trimFilenames: Boolean,
 ): String {
     val sanitizedTitle = sanitizeExportTitle(title)

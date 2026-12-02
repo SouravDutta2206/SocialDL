@@ -9,6 +9,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.sync.Semaphore
@@ -30,7 +31,9 @@ class DownloadConcurrencyGate @Inject constructor(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
-    private val semaphore: StateFlow<Semaphore> = settingsRepository.maxConcurrentDownloads
+    private val semaphore: StateFlow<Semaphore> = settingsRepository.appSettings
+        .map { it.maxConcurrentDownloads }
+        .distinctUntilChanged()
         .map { max ->
             Semaphore(permits = max.coerceIn(MIN_CONCURRENT_DOWNLOADS, MAX_CONCURRENT_DOWNLOADS))
         }

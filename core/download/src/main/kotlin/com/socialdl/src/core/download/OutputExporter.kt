@@ -6,13 +6,10 @@ import com.socialdl.src.core.common.util.Logger
 import com.socialdl.src.core.common.util.MediaStorageUtils
 import com.socialdl.src.core.database.entity.DownloadJobEntity
 import com.socialdl.src.core.model.DownloadStatus
-import com.socialdl.src.core.model.FormatKind
-import com.socialdl.src.core.settings.AppSettings
 import com.socialdl.src.core.settings.SettingsRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import java.io.File
 import javax.inject.Inject
@@ -80,18 +77,8 @@ class OutputExporter @Inject constructor(
 
         // A settings read failure must not fail the download: fall back to defaults
         // (MediaStore destination, no filename trimming).
-        val settings = try {
-            settingsRepository.appSettings.first()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            AppSettings()
-        }
-        val customTreeUri = when (resolved.formatKind) {
-            FormatKind.AUDIO -> settings.audioFolderUri
-            FormatKind.IMAGE -> settings.imageFolderUri
-            FormatKind.VIDEO -> settings.videoFolderUri
-        }?.let(Uri::parse)
+        val settings = settingsRepository.readAppSettingsSafe(tag)
+        val customTreeUri = settings.customFolderUriFor(resolved.formatKind)
 
         val outputUri = mediaStoreExporter.export(
             file = finalFile,
