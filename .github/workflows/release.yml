@@ -1,9 +1,6 @@
 name: Release SocialDL
 
 on:
-  push:
-    tags:
-      - 'v*'
   workflow_dispatch:
     inputs:
       version:
@@ -55,28 +52,28 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Checkout external test suite
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: ${{ inputs.tests_repo || 'SouravDutta2206/SocialDL-tests' }}
           ref: ${{ inputs.tests_ref }}
           path: .external-tests
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: 17
 
       - name: Set up Python 3.11
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: '3.11'
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
 
       - name: Run Python unit tests
         env:
@@ -109,7 +106,7 @@ jobs:
       node_version: ${{ steps.resolve.outputs.node_version }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Resolve versions & latest package releases
         id: resolve
@@ -194,21 +191,21 @@ jobs:
           - x86_64
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: 17
 
       - name: Set up Python 3.11
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: '3.11'
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
 
       - name: Download & verify FFmpeg and Node (${{ matrix.abi }})
         env:
@@ -327,7 +324,7 @@ jobs:
           ls -lh "dist/${OUT_NAME}"
 
       - name: Upload APK artifact (${{ matrix.abi }})
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: apk-${{ matrix.abi }}
           path: dist/*.apk
@@ -340,13 +337,13 @@ jobs:
   publish:
     name: Create Draft GitHub Release
     needs: [resolve-packages, build]
-    if: github.event_name == 'push' || inputs.publish_release
+    if: inputs.publish_release
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - name: Download all ABI APK artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: apk-*
           path: release-assets
