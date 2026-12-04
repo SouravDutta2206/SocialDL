@@ -1,7 +1,15 @@
 package com.socialdl.src.core.settings
 
+import com.socialdl.src.core.model.LibrarySourceConfig
 import com.socialdl.src.core.model.Platform
+import com.socialdl.src.core.model.PythonLibraryId
 import java.net.URLDecoder
+
+// Launch auto-update cooldown (12 hours) to prevent repeated network checks on rapid app reopens.
+const val AUTO_UPDATE_LAUNCH_COOLDOWN_MS = 12L * 60L * 60L * 1000L
+
+fun defaultLibrarySources(): Map<PythonLibraryId, LibrarySourceConfig> =
+    PythonLibraryId.entries.associateWith { LibrarySourceConfig(channel = it.defaultChannel) }
 
 // Concurrency bounds shared between DataStore normalization and the settings UI.
 const val MIN_CONCURRENT_DOWNLOADS = 1
@@ -36,9 +44,20 @@ data class AppSettings(
     // Cookies
     val useCookies: Boolean = true,
     val disabledCookiePlatforms: Set<Platform> = emptySet(),
+    // App & Python Library Updates
+    val checkAppUpdatesOnLaunch: Boolean = true,
+    val lastAppUpdateCheckAt: Long = 0L,
+    val lastLibraryAutoUpdateCheckAt: Long = 0L,
+    val librarySources: Map<PythonLibraryId, LibrarySourceConfig> = defaultLibrarySources(),
 ) {
     fun isPlatformCookieEnabled(platform: Platform): Boolean =
         platform !in disabledCookiePlatforms
+
+    fun sourceConfigFor(library: PythonLibraryId): LibrarySourceConfig =
+        librarySources[library] ?: LibrarySourceConfig(channel = library.defaultChannel)
+
+    val anyLibraryAutoUpdateEnabled: Boolean
+        get() = PythonLibraryId.entries.any { sourceConfigFor(it).autoUpdateEnabled }
 }
 
 /** Clamps a stored/supplied download worker count into the supported range. */

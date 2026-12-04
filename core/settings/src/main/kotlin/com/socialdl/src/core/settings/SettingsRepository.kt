@@ -1,6 +1,8 @@
 package com.socialdl.src.core.settings
 
+import com.socialdl.src.core.model.LibrarySourceConfig
 import com.socialdl.src.core.model.Platform
+import com.socialdl.src.core.model.PythonLibraryId
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -32,4 +34,13 @@ interface SettingsRepository {
     suspend fun setSaveQuickSharedMedia(enabled: Boolean)
     suspend fun setUseCookies(enabled: Boolean)
     suspend fun setPlatformCookieEnabled(platform: Platform, enabled: Boolean)
+
+    // App & Python library updates (default no-ops keep test fakes source-compatible)
+    suspend fun setCheckAppUpdatesOnLaunch(enabled: Boolean) {}
+    suspend fun setLastAppUpdateCheckAt(timestampMs: Long) {}
+    suspend fun setLastLibraryAutoUpdateCheckAt(timestampMs: Long) {}
+    suspend fun updateLibrarySource(
+        library: PythonLibraryId,
+        transform: (LibrarySourceConfig) -> LibrarySourceConfig,
+    ) {}
 }

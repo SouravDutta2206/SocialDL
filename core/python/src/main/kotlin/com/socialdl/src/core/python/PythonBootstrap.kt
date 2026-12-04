@@ -4,6 +4,7 @@ import android.content.Context
 import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
 import com.socialdl.src.core.common.util.Logger
+import com.socialdl.src.core.python.updater.PythonOverlayStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -36,6 +37,10 @@ object PythonBootstrap {
     @Volatile
     private var readiness: CompletableDeferred<Unit>? = null
 
+    /** True only after both `Python.start()` AND `applyBootOverlays()` have finished. */
+    @Volatile
+    private var bootReady = false
+
     /** Application context captured by [begin], used to retry a failed start. */
     @Volatile
     private var appContext: Context? = null
@@ -44,7 +49,7 @@ object PythonBootstrap {
     fun begin(context: Context) {
         val application = context.applicationContext
         appContext = application
-        if (Python.isStarted()) return
+        if (bootReady) return
         val deferred = synchronized(lock) {
             if (readiness != null) return
             CompletableDeferred<Unit>().also { readiness = it }
@@ -55,6 +60,8 @@ object PythonBootstrap {
                     Python.start(AndroidPlatform(application))
                     Logger.i(tag, "Chaquopy Python runtime started")
                 }
+                applyBootOverlays(application)
+                bootReady = true
                 deferred.complete(Unit)
             } catch (e: CancellationException) {
                 synchronized(lock) {
@@ -76,9 +83,9 @@ object PythonBootstrap {
         }
     }
 
-    /** Suspends until startup completes (or the timeout elapses). */
+    /** Suspends until startup and boot overlays complete (or the timeout elapses). */
     suspend fun awaitStarted(timeoutMs: Long = 60_000L) {
-        if (Python.isStarted()) return
+        if (bootReady) return
 
         val deferred = readiness ?: run {
             // Desktop unit tests never call begin(): with no stored context there
@@ -88,5 +95,24 @@ object PythonBootstrap {
             readiness ?: return
         }
         withTimeout(timeoutMs) { deferred.await() }
+    }
+
+    /**
+     * Prepends persisted Python library overrides onto `sys.path` before any
+     * bridge or warmup imports the APK-bundled copies. Failures are non-fatal
+     * so a corrupt overlay can never brick Chaquopy startup.
+     */
+    private fun applyBootOverlays(application: Context) {
+        runCatching {
+            val payload = PythonOverlayStore.buildBootOverlayPayload(application)
+            if (payload != null) {
+                val py = Python.getInstance()
+                val overlay = py.getModule("common.overlay")
+                val result = overlay["apply_initial_overlays"]?.call(payload)?.toString()
+                Logger.i(tag, "Applied boot Python overlays: $result")
+            }
+        }.onFailure { error ->
+            Logger.e(tag, "Failed applying boot Python overlays; continuing with bundled libs", error)
+        }
     }
 }

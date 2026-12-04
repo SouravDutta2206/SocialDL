@@ -5,11 +5,14 @@ import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
 import com.socialdl.src.core.common.util.Logger
 import com.socialdl.src.core.python.PythonBootstrap
+import com.socialdl.src.core.python.updater.LibraryUpdateWorkScheduler
+import com.socialdl.src.core.settings.SettingsRepository
 import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.io.File
 import javax.inject.Inject
@@ -38,6 +41,12 @@ class SocialDLApplication : Application(), Configuration.Provider {
     @Inject
     lateinit var quickShareCache: dagger.Lazy<com.socialdl.src.core.download.QuickShareCache>
 
+    @Inject
+    lateinit var settingsRepository: dagger.Lazy<SettingsRepository>
+
+    @Inject
+    lateinit var libraryUpdateWorkScheduler: dagger.Lazy<LibraryUpdateWorkScheduler>
+
     override val workManagerConfiguration: Configuration by lazy {
         Configuration.Builder()
             .setWorkerFactory(workerFactory)
@@ -64,6 +73,11 @@ class SocialDLApplication : Application(), Configuration.Provider {
         cleanupLegacyInstaloaderSessionArtifacts()
         startupScope.launch {
             quickShareCache.get().cleanupOnStartup()
+        }
+        startupScope.launch {
+            val settings = settingsRepository.get().appSettings.first()
+            val shouldSchedule = settings.anyLibraryAutoUpdateEnabled || settings.checkAppUpdatesOnLaunch
+            libraryUpdateWorkScheduler.get().sync(shouldSchedule)
         }
     }
 

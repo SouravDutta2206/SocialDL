@@ -22,3 +22,7 @@
 
 # Keep Threads extractor bridge and serializable DTOs
 -keep class com.socialdl.src.extraction.threads.** { *; }
+
+# Keep in-app updater serializable DTOs and Hilt background worker
+-keep class com.socialdl.src.core.python.updater.** { *; }
+-keep class com.socialdl.src.update.** { *; }

@@ -3,4 +3,7 @@
     <cache-path
         name="quick_share"
         path="quick_share/" />
+    <cache-path
+        name="apk_updates"
+        path="apk_updates/" />
 </paths>

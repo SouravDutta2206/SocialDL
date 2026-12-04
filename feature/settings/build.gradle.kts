@@ -23,6 +23,7 @@ dependencies {
     implementation(project(":core:ui"))
     implementation(project(":core:settings"))
     implementation(project(":core:cookies"))
+    implementation(project(":core:python"))
 
     // Compose (UI, Material3, icons and lifecycle Compose are exposed as `api` by :core:ui)
     implementation(platform(libs.compose.bom))

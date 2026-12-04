@@ -15,6 +15,7 @@ import androidx.compose.material.icons.filled.Cookie
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Text
@@ -46,6 +47,7 @@ fun SettingsHomeScreen(
     onOpenFolders: () -> Unit,
     onOpenDownloads: () -> Unit,
     onOpenCookies: () -> Unit,
+    onOpenUpdating: () -> Unit = {},
     packageName: String,
     appVersion: String,
     viewModel: SettingsViewModel,
@@ -87,6 +89,13 @@ fun SettingsHomeScreen(
                     title = "Cookies",
                     subtitle = "Site sessions, Sign in, Import cookies.txt",
                     onClick = onOpenCookies
+                )
+                SettingsCardDivider()
+                SettingsCategoryRow(
+                    icon = Icons.Default.SystemUpdate,
+                    title = "Updating",
+                    subtitle = "App, yt-dlp, yt-dlp-ejs, gallery-dl, Instaloader",
+                    onClick = onOpenUpdating
                 )
             }
         }

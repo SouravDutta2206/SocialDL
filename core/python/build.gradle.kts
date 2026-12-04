@@ -3,10 +3,20 @@ import java.io.File
 plugins {
     alias(libs.plugins.android.library)
     alias(libs.plugins.kotlin.android)
+    alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
     alias(libs.plugins.hilt)
     alias(libs.plugins.chaquopy)
 }
+
+val pinnedPythonVersions: Map<String, String> = File(rootDir, "python/requirements.txt")
+    .readLines()
+    .map { it.trim() }
+    .filter { it.isNotEmpty() && !it.startsWith("#") && "==" in it }
+    .associate { line ->
+        val (pkg, ver) = line.split("==", limit = 2)
+        pkg.trim().lowercase() to ver.trim()
+    }
 
 val targetAbis = providers.gradleProperty("socialdl.abis")
     .orElse("arm64-v8a")
@@ -26,6 +36,20 @@ android {
             // so each per-ABI release APK bundles only its own Chaquopy runtime.
             abiFilters += targetAbis
         }
+
+        buildConfigField("String", "PYTHON_VERSION", "\"3.11\"")
+        listOf(
+            "yt-dlp" to "BUNDLED_YT_DLP_VERSION",
+            "yt-dlp-ejs" to "BUNDLED_YT_DLP_EJS_VERSION",
+            "gallery-dl" to "BUNDLED_GALLERY_DL_VERSION",
+            "instaloader" to "BUNDLED_INSTALOADER_VERSION",
+        ).forEach { (pkg, field) ->
+            buildConfigField("String", field, "\"${pinnedPythonVersions[pkg] ?: "unknown"}\"")
+        }
+    }
+
+    buildFeatures {
+        buildConfig = true
     }
 
     compileOptions {
@@ -72,7 +96,12 @@ chaquopy {
 
 dependencies {
     implementation(project(":core:common"))
+    implementation(project(":core:model"))
+    implementation(project(":core:network"))
+    implementation(project(":core:settings"))
 
+    implementation(libs.okhttp)
+    implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.androidx.core.ktx)
@@ -83,4 +112,6 @@ dependencies {
 
     // Testing
     testImplementation(libs.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.mockwebserver)
 }

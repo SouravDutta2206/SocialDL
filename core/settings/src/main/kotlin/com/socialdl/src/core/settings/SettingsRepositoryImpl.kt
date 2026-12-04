@@ -8,16 +8,22 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.socialdl.src.core.common.util.Logger
+import com.socialdl.src.core.model.LibraryChannel
+import com.socialdl.src.core.model.LibrarySourceConfig
 import com.socialdl.src.core.model.Platform
+import com.socialdl.src.core.model.PythonLibraryId
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -48,6 +54,15 @@ class SettingsRepositoryImpl @Inject constructor(
         val SAVE_QUICK_SHARED_MEDIA = booleanPreferencesKey("save_quick_shared_media")
         val USE_COOKIES = booleanPreferencesKey("use_cookies")
         val DISABLED_COOKIE_PLATFORMS = stringSetPreferencesKey("disabled_cookie_platforms")
+        val CHECK_APP_UPDATES_ON_LAUNCH = booleanPreferencesKey("check_app_updates_on_launch")
+        val LAST_APP_UPDATE_CHECK_AT = longPreferencesKey("last_app_update_check_at")
+        val LAST_LIBRARY_AUTO_UPDATE_CHECK_AT = longPreferencesKey("last_library_auto_update_check_at")
+        val LIBRARY_SOURCES_JSON = stringPreferencesKey("library_sources_json")
+    }
+
+    private val json = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
     }
 
     /**
@@ -100,6 +115,10 @@ class SettingsRepositoryImpl @Inject constructor(
             saveQuickSharedMedia = prefs[Keys.SAVE_QUICK_SHARED_MEDIA] ?: false,
             useCookies = prefs[Keys.USE_COOKIES] ?: true,
             disabledCookiePlatforms = parseDisabledCookiePlatforms(prefs[Keys.DISABLED_COOKIE_PLATFORMS]),
+            checkAppUpdatesOnLaunch = prefs[Keys.CHECK_APP_UPDATES_ON_LAUNCH] ?: true,
+            lastAppUpdateCheckAt = prefs[Keys.LAST_APP_UPDATE_CHECK_AT] ?: 0L,
+            lastLibraryAutoUpdateCheckAt = prefs[Keys.LAST_LIBRARY_AUTO_UPDATE_CHECK_AT] ?: 0L,
+            librarySources = parseLibrarySources(prefs[Keys.LIBRARY_SOURCES_JSON]),
         )
     }.distinctUntilChanged()
 
@@ -165,5 +184,64 @@ class SettingsRepositoryImpl @Inject constructor(
             }
             prefs[Keys.DISABLED_COOKIE_PLATFORMS] = updated
         }
+    }
+
+    override suspend fun setCheckAppUpdatesOnLaunch(enabled: Boolean) {
+        writePreference(Keys.CHECK_APP_UPDATES_ON_LAUNCH, enabled)
+    }
+
+    override suspend fun setLastAppUpdateCheckAt(timestampMs: Long) {
+        writePreference(Keys.LAST_APP_UPDATE_CHECK_AT, timestampMs.coerceAtLeast(0L))
+    }
+
+    override suspend fun setLastLibraryAutoUpdateCheckAt(timestampMs: Long) {
+        writePreference(Keys.LAST_LIBRARY_AUTO_UPDATE_CHECK_AT, timestampMs.coerceAtLeast(0L))
+    }
+
+    override suspend fun updateLibrarySource(
+        library: PythonLibraryId,
+        transform: (LibrarySourceConfig) -> LibrarySourceConfig,
+    ) {
+        context.dataStore.edit { prefs ->
+            val current = parseLibrarySources(prefs[Keys.LIBRARY_SOURCES_JSON]).toMutableMap()
+            val existing = current[library] ?: LibrarySourceConfig(channel = library.defaultChannel)
+            current[library] = sanitizeSourceConfig(library, transform(existing))
+            prefs[Keys.LIBRARY_SOURCES_JSON] = json.encodeToString(current.mapKeys { (lib, _) -> lib.id })
+        }
+    }
+
+    private fun parseLibrarySources(raw: String?): Map<PythonLibraryId, LibrarySourceConfig> {
+        val defaults = defaultLibrarySources().toMutableMap()
+        if (raw.isNullOrBlank()) return defaults
+        val decoded = runCatching {
+            json.decodeFromString<Map<String, LibrarySourceConfig>>(raw)
+        }.onFailure { error ->
+            Logger.w("SettingsRepository", "Ignoring corrupt library_sources_json: ${error.message}")
+        }.getOrNull() ?: return defaults
+
+        decoded.forEach { (id, config) ->
+            val library = PythonLibraryId.fromId(id) ?: return@forEach
+            defaults[library] = sanitizeSourceConfig(library, config)
+        }
+        return defaults
+    }
+
+    private fun sanitizeSourceConfig(
+        library: PythonLibraryId,
+        config: LibrarySourceConfig,
+    ): LibrarySourceConfig {
+        val normalizedUrl = config.customRepoUrl?.trim()?.takeIf { it.isNotEmpty() }
+        val normalizedRef = config.customRef?.trim()?.takeIf { it.isNotEmpty() }
+        val validChannel = when {
+            config.channel == LibraryChannel.CUSTOM && normalizedUrl != null -> LibraryChannel.CUSTOM
+            config.channel in library.supportedChannels -> config.channel
+            else -> library.defaultChannel
+        }
+        return config.copy(
+            channel = validChannel,
+            customRepoUrl = normalizedUrl,
+            customRef = normalizedRef,
+            lastCheckedAt = config.lastCheckedAt.coerceAtLeast(0L),
+        )
     }
 }

@@ -7,6 +7,10 @@ import com.socialdl.src.core.common.util.Logger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import javax.inject.Inject
@@ -27,6 +31,18 @@ open class PythonEngine @Inject constructor(
     @PythonDispatcher private val pythonDispatcher: CoroutineDispatcher
 ) {
     private val tag = "PythonEngine"
+
+    /**
+     * Suspending read/write gate shared between normal extractions (readers) and
+     * live library hot-reloads (exclusive writers).
+     *
+     * Matches [com.socialdl.src.core.common.di.DispatchersModule]'s 2-thread pool:
+     * - Readers acquire 1 permit (up to 2 concurrent extractions).
+     * - Writers acquire [writerMutex] then all permits in FIFO order, draining any
+     *   in-flight extraction and queueing new extractions until reload finishes.
+     */
+    private val writerMutex = Mutex()
+    private val readerSemaphore = Semaphore(permits = MAX_CONCURRENT_READERS)
 
     /**
      * Executes a Python function and parses its JSON string return value.
@@ -53,57 +69,103 @@ open class PythonEngine @Inject constructor(
             // lives inside this call's timeout so startup consumes the caller's
             // existing budget instead of adding a second full timeout on top.
             PythonBootstrap.awaitStarted(timeoutMs)
-            runInterruptible {
-                try {
-                    if (redactArgs) {
-                        Logger.d(tag, "Invoking $module.$function(<redacted>)")
-                    } else {
-                        Logger.d(tag, "Invoking $module.$function(${args.joinToString()})")
-                    }
-                    val py = Python.getInstance()
-                    val pyModule = py.getModule(module)
-                    val pyFunction = pyModule[function]
-                        ?: throw PythonExecutionException(
-                            traceback = "Function '$function' not found in module '$module'",
-                            message = "Function not found"
-                        )
-
-                    val result = if (args.isEmpty()) {
-                        pyFunction.call()
-                    } else {
-                        pyFunction.call(*args)
-                    }
-
-                    val jsonString = result?.toString() ?: ""
-                    Logger.d(tag, "$module.$function returned ${jsonString.length} chars")
-                    parse(jsonString)
-                } catch (e: CancellationException) {
-                    // Timeout (withTimeout) and cancellation (runInterruptible) must
-                    // propagate structurally — converting them to a parse error would
-                    // mask "user cancelled"/"timed out" and break the caller's
-                    // CancellationException contract. TimeoutCancellationException
-                    // escaping withTimeout is the normal timeout signal.
-                    throw e
-                } catch (e: PyException) {
-                    val traceback = e.message ?: "Unknown Python error"
-                    Logger.e(tag, "Python error in $module.$function: $traceback", e)
-                    throw PythonExecutionException(
-                        traceback = traceback,
-                        // Keep the traceback out of the message: this string flows
-                        // into user-facing extraction error cards.
-                        message = "Python execution error in $module.$function",
-                        cause = e
-                    )
-                } catch (e: Exception) {
-                    if (e is PythonExecutionException) throw e
-                    Logger.e(tag, "Unexpected error in $module.$function", e)
-                    throw PythonExecutionException(
-                        traceback = e.stackTraceToString(),
-                        message = e.message ?: "Unexpected error",
-                        cause = e
-                    )
+            readerSemaphore.withPermit {
+                runInterruptible {
+                    invokePython(module, function, args, redactArgs, parse)
                 }
             }
         }
+    }
+
+    /**
+     * Runs [block] exclusively with respect to all [run] invocations, draining
+     * in-flight extractions before mutating `sys.path` / `sys.modules`.
+     */
+    open suspend fun <T> withExclusiveAccess(
+        timeoutMs: Long = 60_000L,
+        block: suspend () -> T,
+    ): T = withTimeout(timeoutMs) {
+        writerMutex.withLock {
+            var acquired = 0
+            try {
+                while (acquired < MAX_CONCURRENT_READERS) {
+                    readerSemaphore.acquire()
+                    acquired++
+                }
+                block()
+            } finally {
+                repeat(acquired) { readerSemaphore.release() }
+            }
+        }
+    }
+
+    /** Executes a Python function while holding the exclusive hot-reload gate. */
+    open suspend fun runExclusive(
+        module: String,
+        function: String,
+        vararg args: Any?,
+        timeoutMs: Long = 60_000L,
+    ): String = withExclusiveAccess(timeoutMs) {
+        withContext(pythonDispatcher) {
+            PythonBootstrap.awaitStarted(timeoutMs)
+            runInterruptible {
+                invokePython(module, function, args, redactArgs = false) { it }
+            }
+        }
+    }
+
+    private fun <T> invokePython(
+        module: String,
+        function: String,
+        args: Array<out Any?>,
+        redactArgs: Boolean,
+        parse: (String) -> T,
+    ): T {
+        return try {
+            if (redactArgs) {
+                Logger.d(tag, "Invoking $module.$function(<redacted>)")
+            } else {
+                Logger.d(tag, "Invoking $module.$function(${args.joinToString()})")
+            }
+            val py = Python.getInstance()
+            val pyModule = py.getModule(module)
+            val pyFunction = pyModule[function]
+                ?: throw PythonExecutionException(
+                    traceback = "Function '$function' not found in module '$module'",
+                    message = "Function not found"
+                )
+
+            val result = if (args.isEmpty()) {
+                pyFunction.call()
+            } else {
+                pyFunction.call(*args)
+            }
+
+            val jsonString = result?.toString() ?: ""
+            Logger.d(tag, "$module.$function returned ${jsonString.length} chars")
+            parse(jsonString)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: PyException) {
+            val traceback = e.message ?: "Unknown Python error"
+            Logger.e(tag, "Python error in $module.$function: $traceback", e)
+            throw PythonExecutionException(
+                traceback = traceback,
+                message = "Python execution error in $module.$function",
+                cause = e
+            )
+        } catch (e: Exception) {
+            if (e is PythonExecutionException) throw e
+            Logger.e(tag, "Unexpected error in $module.$function", e)
+            throw PythonExecutionException(
+                traceback = e.stackTraceToString(),
+                message = e.message ?: "Unexpected error",
+                cause = e
+            )
+        }
+    }
+
+    companion object {
+        private const val MAX_CONCURRENT_READERS = 2
     }
 }
